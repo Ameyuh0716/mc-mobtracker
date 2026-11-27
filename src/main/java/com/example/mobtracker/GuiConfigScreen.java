@@ -40,8 +40,14 @@ public class GuiConfigScreen extends GuiScreen {
             1.0D, 1.2D, 1.5D, 1.8D, 2.0D, 2.5D, 3.0D, 4.0D
     };
 
+    /** 打开界面时的配置快照，「取消」时整体回滚 */
+    private final Snapshot snapshot;
+    /** 是否已经走过保存 / 取消流程，防止 onGuiClosed 重复处理 */
+    private boolean finished;
+
     public GuiConfigScreen(GuiScreen parent) {
         this.parent = parent;
+        this.snapshot = new Snapshot();
     }
 
     @Override
@@ -148,7 +154,7 @@ public class GuiConfigScreen extends GuiScreen {
                 applyAndClose();
                 break;
             case 9:
-                this.mc.displayGuiScreen(parent);
+                cancelAndClose();
                 break;
             default:
                 break;
@@ -156,10 +162,23 @@ public class GuiConfigScreen extends GuiScreen {
     }
 
     private void applyAndClose() {
-        Config.trackingRadius = Math.max(1.0D, Math.round(radiusSlider.getValue()));
-        Config.customWhitelist = whitelistField.getText().trim();
+        finished = true;
+        applyWidgetValues();
         Config.save();
         this.mc.displayGuiScreen(parent);
+    }
+
+    /** 取消：把实时生效的配置整体还原成打开界面时的值，不写文件 */
+    private void cancelAndClose() {
+        finished = true;
+        snapshot.restore();
+        this.mc.displayGuiScreen(parent);
+    }
+
+    /** 把输入框 / 滑条的当前值同步到 Config（此时还没落盘） */
+    private void applyWidgetValues() {
+        Config.trackingRadius = Math.max(1.0D, Math.round(radiusSlider.getValue()));
+        Config.customWhitelist = whitelistField.getText().trim();
     }
 
     @Override
@@ -168,7 +187,7 @@ public class GuiConfigScreen extends GuiScreen {
         if (keyCode == Keyboard.KEY_RETURN) {
             applyAndClose();
         } else if (keyCode == Keyboard.KEY_ESCAPE) {
-            this.mc.displayGuiScreen(parent);
+            cancelAndClose();
         } else {
             super.keyTyped(typedChar, keyCode);
         }
@@ -196,10 +215,12 @@ public class GuiConfigScreen extends GuiScreen {
 
     @Override
     public void onGuiClosed() {
-        // 关闭即写回，保证实时生效
-        Config.trackingRadius = Math.max(1.0D, Math.round(radiusSlider.getValue()));
-        Config.customWhitelist = whitelistField.getText().trim();
-        Config.save();
+        // 兜底：被其它方式关闭（既没保存也没取消）时，把界面上已生效的值写回文件
+        if (!finished) {
+            finished = true;
+            applyWidgetValues();
+            Config.save();
+        }
     }
 
     private static String onOff(boolean value) {
@@ -231,5 +252,36 @@ public class GuiConfigScreen extends GuiScreen {
             }
         }
         return "自定义";
+    }
+
+    /** 配置快照：GUI 里的改动是实时写回静态字段的，所以取消时必须整体还原 */
+    private static final class Snapshot {
+        private final double trackingRadius = Config.trackingRadius;
+        private final int mobCategory = Config.mobCategory;
+        private final String customWhitelist = Config.customWhitelist;
+        private final boolean renderBox = Config.renderBox;
+        private final boolean renderLine = Config.renderLine;
+        private final boolean showHud = Config.showHud;
+        private final int boxColor = Config.boxColor;
+        private final int maxTargets = Config.maxTargets;
+        private final boolean autoFollow = Config.autoFollow;
+        private final double followStopDistance = Config.followStopDistance;
+        private final boolean autoJump = Config.autoJump;
+        private final double followRotationSpeed = Config.followRotationSpeed;
+
+        private void restore() {
+            Config.trackingRadius = trackingRadius;
+            Config.mobCategory = mobCategory;
+            Config.customWhitelist = customWhitelist;
+            Config.renderBox = renderBox;
+            Config.renderLine = renderLine;
+            Config.showHud = showHud;
+            Config.boxColor = boxColor;
+            Config.maxTargets = maxTargets;
+            Config.autoFollow = autoFollow;
+            Config.followStopDistance = followStopDistance;
+            Config.autoJump = autoJump;
+            Config.followRotationSpeed = followRotationSpeed;
+        }
     }
 }
