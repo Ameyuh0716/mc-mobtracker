@@ -132,6 +132,28 @@ public class RenderHandler {
                 y += 11;
                 shown++;
             }
+
+            // 诊断：白名单模式下没匹配到任何目标时，列出附近扫到的生物，方便排查名字问题
+            if (Config.mobCategory == 3 && EntityTracker.tracked.isEmpty()
+                    && !EntityTracker.nearbyNames.isEmpty()) {
+                y += 4;
+                mc.fontRenderer.drawStringWithShadow(
+                        TextFormatting.YELLOW + "[诊断] 附近有 " + EntityTracker.nearbyNames.size()
+                                + " 种生物，但白名单没匹配上：",
+                        8, y, 0xFFFFFF);
+                y += 11;
+                int diag = 0;
+                for (java.util.Map.Entry<String, String> e : EntityTracker.nearbyNames.entrySet()) {
+                    if (diag >= 6) {
+                        break;
+                    }
+                    mc.fontRenderer.drawStringWithShadow(
+                            TextFormatting.GRAY + "  " + e.getValue() + " (" + e.getKey() + ")",
+                            8, y, 0xFFFFFF);
+                    y += 10;
+                    diag++;
+                }
+            }
         } else {
             mc.fontRenderer.drawStringWithShadow(TextFormatting.AQUA + "[追踪中]"
                     + (AutoFollow.following

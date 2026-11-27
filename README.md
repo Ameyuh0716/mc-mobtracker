@@ -12,7 +12,7 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 
 | 项目 | 说明 |
 |---|---|
-| 版本 | 1.0.1 |
+| 版本 | 1.0.2 |
 | 游戏版本 | 1.12.2 |
 | 加载器 | Forge 14.23.5.2854 / 2860 |
 | 侧 | 仅客户端（Client-only） |
@@ -66,10 +66,10 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 ## 安装
 
 1. 确认客户端是 **Forge 1.12.2**（14.23.5.2854 或 2860 均可）
-2. 把 `mobtracker-1.0.1.jar` 放进 `.minecraft/mods`
+2. 把 `mobtracker-1.0.2.jar` 放进 `.minecraft/mods`
 3. 启动游戏，进入世界后按 `G` 开始追踪，按 `O` 打开配置
 
-> 仓库根目录的 `mobtracker-1.0.1.jar` 就是可直接安装的成品（Releases 里也有）；也可以按
+> 仓库根目录的 `mobtracker-1.0.2.jar` 就是可直接安装的成品（Releases 里也有）；也可以按
 > [从源码构建](#从源码构建) 自己编译。
 
 ---
@@ -259,7 +259,7 @@ HUD 关闭后只显示 `[追踪中] [Baritone寻路] / [简易跟随] / [仅显�
 gradlew.bat build
 ```
 
-产物：`build/libs/mobtracker-1.0.1.jar`
+产物：`build/libs/mobtracker-1.0.2.jar`
 
 > 首次构建会下载 Gradle 发行版、Forge 与 MCP 映射，需要联网并等待数分钟。
 > 建议设置 `JAVA_HOME` 指向 JDK 8，更高版本的 JDK 无法编译 1.12.2 的 ForgeGradle 项目。
@@ -291,6 +291,14 @@ src/main/java/com/example/mobtracker/
 ---
 
 ## 更新日志
+
+### v1.0.2
+
+- 修复**生物选择器布局**：标题/副标题/搜索框/网格重新排布，文字不再压框
+- 修复**点搜索框误选蛋**：点搜索框下沿不再穿透选中第一行生物
+- 修复**洞穴蜘蛛无法匹配**：名字归一化去掉下划线，`cave_spider` / `CaveSpider` 现在都能匹配
+- 白名单没匹配上目标时，HUD 显示附近生物诊断信息，方便排查名字问题
+- 跟随改为「粘性」：打开聊天框、窗口失焦、目标短暂出半径都不会中断 Baritone 后台追怪
 
 ### v1.0.1
 
@@ -364,7 +372,7 @@ lookup, so it avoids the `NoSuchFieldError: field_191308_b` crash of `follow ent
 Without Baritone it falls back to a simple built-in follow.
 
 - **Keys**: `G` toggle tracking, `O` open config GUI (rebindable under Controls)
-- **Install**: drop `mobtracker-1.0.1.jar` into `.minecraft/mods` (Forge 1.12.2)
+- **Install**: drop `mobtracker-1.0.2.jar` into `.minecraft/mods` (Forge 1.12.2)
 - **Config**: in-game GUI or `config/mobtracker.cfg` — radius 1–128, mob category,
   custom whitelist, box/line/HUD toggles, box color, max targets, stop distance,
   auto-follow and auto-jump. The GUI previews changes live: **Save** persists,

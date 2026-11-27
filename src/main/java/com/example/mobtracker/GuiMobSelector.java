@@ -39,7 +39,11 @@ public class GuiMobSelector extends GuiScreen {
 
     private static final int COLS = 9;
     private static final int CELL = 36;
-    private static final int GRID_TOP = 56;
+    // 标题/副标题/搜索框/网格各自独立占位，避免文字压框、点击穿透
+    private static final int TITLE_Y = 8;
+    private static final int SUBTITLE_Y = 19;
+    private static final int SEARCH_Y = 35;
+    private static final int GRID_TOP = 67;
 
     private GuiTextField searchField;
     private GuiButton saveBtn;
@@ -89,11 +93,11 @@ public class GuiMobSelector extends GuiScreen {
 
         int cx = this.width / 2;
         if (searchField == null) {
-            searchField = new GuiTextField(0, this.fontRenderer, cx - 150, 30, 300, 20);
+            searchField = new GuiTextField(0, this.fontRenderer, cx - 160, SEARCH_Y, 320, 20);
             searchField.setMaxStringLength(128);
         } else {
-            searchField.x = cx - 150;
-            searchField.y = 30;
+            searchField.x = cx - 160;
+            searchField.y = SEARCH_Y;
         }
 
         int btnY = this.height - 28;
@@ -198,10 +202,10 @@ public class GuiMobSelector extends GuiScreen {
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         this.drawDefaultBackground();
         this.drawCenteredString(this.fontRenderer,
-                TextFormatting.GOLD + "选择要追踪的生物", this.width / 2, 10, 0xFFFFFF);
+                TextFormatting.GOLD + "选择要追踪的生物", this.width / 2, TITLE_Y, 0xFFFFFF);
         this.drawCenteredString(this.fontRenderer,
                 "点击蛋选择/取消 · 滚轮翻页 · 悬停看名字 · 已选 " + selected.size() + " 种",
-                this.width / 2, 22, 0xAAAAAA);
+                this.width / 2, SUBTITLE_Y, 0xAAAAAA);
 
         searchField.drawTextBox();
 
@@ -308,7 +312,14 @@ public class GuiMobSelector extends GuiScreen {
         if (mouseButton != 0) {
             return;
         }
+        // 严格判断点击是否落在网格矩形内：只靠整数除法时，搜索框底部(y≈55)
+        // 减 GRID_TOP(67) 得负数，Java 整数除法向零截断成 0，会误选第一行蛋。
         int left = gridLeft();
+        int right = left + COLS * CELL;
+        int bottom = GRID_TOP + visibleRows() * CELL;
+        if (mouseX < left || mouseX >= right || mouseY < GRID_TOP || mouseY >= bottom) {
+            return;
+        }
         int col = (mouseX - left) / CELL;
         int row = (mouseY - GRID_TOP) / CELL;
         if (col < 0 || col >= COLS || row < 0 || row >= visibleRows()) {

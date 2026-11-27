@@ -28,6 +28,10 @@ public class EntityTracker {
     /** 当前锁定的目标（按距离排序） */
     public static final List<EntityLivingBase> tracked = new ArrayList<EntityLivingBase>();
 
+    /** 诊断：最近一次扫描到的附近生物（注册名 -> 本地化名），用于在 HUD 上排查匹配问题 */
+    public static final java.util.Map<String, String> nearbyNames =
+            new java.util.LinkedHashMap<String, String>();
+
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {
@@ -61,6 +65,20 @@ public class EntityTracker {
                 player.posX + Config.trackingRadius, player.posY + Config.trackingRadius, player.posZ + Config.trackingRadius);
 
         List<Entity> entities = player.world.getEntitiesWithinAABB(Entity.class, searchBox);
+
+        // 诊断：记录附近所有活体生物的 注册名->本地化名，便于排查白名单匹配
+        nearbyNames.clear();
+        for (Entity e : entities) {
+            if (e instanceof EntityLivingBase && e != player && !e.isDead
+                    && !(e instanceof EntityPlayer)) {
+                EntityLivingBase lv = (EntityLivingBase) e;
+                String name = rawEntityName(lv);
+                if (!nearbyNames.containsKey(name)) {
+                    nearbyNames.put(name, displayName(lv));
+                }
+            }
+        }
+
         for (Entity entity : entities) {
             if (!(entity instanceof EntityLivingBase)) {
                 continue;
@@ -167,7 +185,11 @@ public class EntityTracker {
         return entity.getClass().getSimpleName();
     }
 
-    /** 归一化：小写、去命名空间前缀、去空格 */
+    /**
+     * 归一化：小写、去命名空间前缀、去空格和下划线。
+     * 去下划线很关键：注册名 cave_spider 与类名 CaveSpider 归一化后都变成 cavespider，
+     * 否则洞穴蜘蛛这类带下划线的实体在类名兜底路径下永远匹配不上白名单。
+     */
     private static String normalize(String s) {
         if (s == null) {
             return "";
@@ -177,7 +199,7 @@ public class EntityTracker {
         if (colon >= 0 && colon < out.length() - 1) {
             out = out.substring(colon + 1);
         }
-        return out.replace(" ", "");
+        return out.replace(" ", "").replace("_", "");
     }
 
     private static Set<String> buildWhitelist() {
