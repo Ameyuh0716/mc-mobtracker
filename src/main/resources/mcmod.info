@@ -1,0 +1,16 @@
+[
+  {
+    "modid": "mobtracker",
+    "name": "Mob Tracker",
+    "description": "Track nearby mobs and draw highlight boxes. Press G to toggle tracking, O to open config GUI.",
+    "version": "${version}",
+    "mcversion": "${mcversion}",
+    "url": "https://github.com/Ameyuh0716/mc-mobtracker",
+    "updateUrl": "",
+    "authorList": ["Ameyuh"],
+    "credits": "",
+    "logoFile": "",
+    "screenshots": [],
+    "dependencies": []
+  }
+]

@@ -1,0 +1,326 @@
+# Mob Tracker（怪物追踪）
+
+Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追踪框 + 连线 + HUD 信息，
+并能直接接管客户端自带的 Baritone 自动寻路去追怪。
+
+面向的是「基于自带 Baritone 的整合客户端（如 WWE / Inertia 一类）」的使用场景：
+原版 `#follow entity <id>` 在这些魔改客户端上会因为 `NoSuchFieldError: field_191308_b` 崩掉，
+本 Mod 不走聊天指令、也不解析实体名，而是反射调用 Baritone 官方的
+`IFollowProcess.follow(Predicate<Entity>)` 接口，把筛选好的实体谓词直接交给它的 A\* 寻路。
+
+**纯客户端实现，不发送任何聊天指令，服务器不需要安装。**
+
+| 项目 | 说明 |
+|---|---|
+| 版本 | 1.0.0 |
+| 游戏版本 | 1.12.2 |
+| 加载器 | Forge 14.23.5.2854 / 2860 |
+| 侧 | 仅客户端（Client-only） |
+| 硬依赖 | 无（Baritone 为软依赖，可选） |
+
+---
+
+## 目录
+
+- [功能特性](#功能特性)
+- [按键](#按键)
+- [安装](#安装)
+- [配置](#配置)
+- [自动跟随原理](#自动跟随原理)
+- [HUD 状态说明](#hud-状态说明)
+- [从源码构建](#从源码构建)
+- [项目结构](#项目结构)
+- [常见问题](#常见问题)
+- [注意事项](#注意事项)
+
+---
+
+## 功能特性
+
+- **附近生物扫描**：每 4 tick（约 0.2 秒）扫描一次周围生物，按距离排序，锁定最近的 N 个目标
+- **3D 追踪框**：给每个目标画包围盒线框，颜色可选，穿透方块可见
+- **目标连线**：从玩家眼睛位置到目标身体中心画一条连线，方便抬头就能看到方向
+- **信息 HUD**：左上角显示目标数量、当前半径、跟随状态，以及最近 8 个目标的名字 / 距离 / 血量
+- **类型过滤**：全部生物 / 敌对 / 中立·被动 / 自定义白名单
+- **智能白名单**：注册名、`modid:name`、中文显示名、类名都能匹配，不区分大小写
+- **自动跟随**：有 Baritone 就用它的 A\* 寻路（自动绕障、跨台阶、后台继续追）；没有则降级为内置简易跟随
+- **粘性跟随**：打开聊天框、窗口失焦、目标短暂跑出扫描半径都不会中断寻路；只有按 `G` 关闭或玩家死亡才停止
+- **配置 GUI**：游戏内按 `O` 直接调参数，改动实时生效并写回配置文件
+
+---
+
+## 按键
+
+| 按键 | 功能 | 语言文件键 |
+|---|---|---|
+| `G` | 开 / 关追踪 | `key.mobtracker.toggle` |
+| `O` | 打开配置 GUI | `key.mobtracker.config` |
+
+两个按键都注册在「选项 → 控制 → 怪物追踪」分类下，可以改成任意键位。
+默认选 `G` 是因为它离 WASD 近、单手好按。
+
+---
+
+## 安装
+
+1. 确认客户端是 **Forge 1.12.2**（14.23.5.2854 或 2860 均可）
+2. 把 `mobtracker-1.0.0.jar` 放进 `.minecraft/mods`
+3. 启动游戏，进入世界后按 `G` 开始追踪，按 `O` 打开配置
+
+> 仓库根目录的 `mobtracker-1.0.0.jar` 就是可直接安装的成品；也可以按
+> [从源码构建](#从源码构建) 自己编译。
+
+---
+
+## 配置
+
+游戏内按 `O` 打开配置界面，改完点「保存并关闭」立即生效（按 `ESC` / 回车关闭同样会保存）。
+所有设置也可以通过编辑 `config/mobtracker.cfg` 手动修改。
+
+### 配置项一览
+
+| 设置 | 默认值 | 可选范围 | 说明 |
+|---|---|---|---|
+| 追踪半径 | `16` 格 | 1 ~ 128 格 | GUI 里拖动滑条，最左端为 1 格 |
+| 怪物类型 | 全部生物 | 全部 / 敌对 / 中立·被动 / 自定义白名单 | 点按钮循环切换 |
+| 自定义白名单 | `cow,zombie,skeleton,creeper` | 逗号分隔 | 仅「自定义白名单」模式生效 |
+| 追踪框 | 开 | 开 / 关 | 是否绘制目标包围盒 |
+| 连线 | 开 | 开 / 关 | 是否绘制玩家 → 目标连线 |
+| 信息 HUD | 开 | 开 / 关 | 关掉后只显示一行「[追踪中] + 状态」 |
+| 框颜色 | 青色 | 青 / 红 / 绿 / 黄 / 洋红 / 白 | 追踪框颜色；连线为渐变，起点固定青色、终点用该颜色 |
+| 最大目标数 | `32` | 8 ~ 128（步长 8） | 同时追踪的数量上限，按距离取最近的 |
+| 停距 | `1.8` 格 | 1.0 / 1.2 / 1.5 / 1.8 / 2.0 / 2.5 / 3.0 / 4.0 | 仅内置跟随使用；Baritone 模式用 `followRadius` |
+| 自动跟随 | 开 | 开 / 关 | 关掉后只画框，不移动 |
+| 自动跳跃 | 开 | 开 / 关 | 仅内置跟随使用；Baritone 模式由它自己处理跳跃 |
+
+**仅能在配置文件里改的项**
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `followRotationSpeed` | `12.0` | 内置跟随每 tick 最大转向角度（度）。调小转身更平滑，调大更贴目标 |
+| `boxColor` | `0x00FFFF` | 追踪框颜色，任意 `0xRRGGBB`（GUI 只能选 6 种预设） |
+| `mobCategory` | `0` | `0`=全部 `1`=敌对 `2`=中立/被动 `3`=自定义白名单 |
+
+### 白名单写法
+
+`customWhitelist` 用逗号分隔（中文逗号 `，` 也可以），每一项会自动做归一化：
+转小写、去掉命名空间前缀、去掉空格。以下写法都能匹配到鸡：
+
+```text
+chicken, Chicken, minecraft:chicken, 鸡
+```
+
+匹配时依次比对 **注册名 → 本地化显示名 → 简单类名**（类名会自动去掉 `Entity` 前缀），
+所以模组生物写 `modid:name` 或直接写类名（如 `iceandfire:fire_dragon` / `FireDragon`）都行。
+
+> 白名单为空时，「自定义白名单」模式不会追踪任何生物。
+
+### 配置文件示例
+
+`config/mobtracker.cfg`（Forge 标准配置格式，改完重启游戏或重新打开 GUI 生效）：
+
+```cfg
+# Configuration file
+
+general {
+    # Tracking radius in blocks (minimum 1)
+    D:trackingRadius=16.0
+
+    # 0=all, 1=hostile, 2=neutral/passive, 3=custom whitelist
+    I:mobCategory=0
+
+    # Comma separated entity IDs, used when mobCategory=3
+    S:customWhitelist=cow,zombie,skeleton,creeper
+
+    # Draw a bounding box around each tracked mob
+    B:renderBox=true
+
+    # Draw a line from the player to each tracked mob
+    B:renderLine=true
+
+    # Show target info on the HUD
+    B:showHud=true
+
+    # Box color in 0xRRGGBB format
+    I:boxColor=65535
+
+    # Maximum number of mobs tracked at once
+    I:maxTargets=32
+
+    # Automatically walk towards the nearest tracked mob
+    B:autoFollow=true
+
+    # Stop walking when within this distance of the target
+    D:followStopDistance=1.8
+
+    # Jump when stuck or when the target is higher up
+    B:autoJump=true
+
+    # Maximum turn speed in degrees per tick
+    D:followRotationSpeed=12.0
+}
+```
+
+> `boxColor` 在文件里是十进制整数，`0x00FFFF` = `65535`。
+
+---
+
+## 自动跟随原理
+
+跟随逻辑在 [`AutoFollow.java`](src/main/java/com/example/mobtracker/AutoFollow.java)，
+两条路径自动切换：
+
+### 1. Baritone 寻路（首选）
+
+[`BaritoneBridge.java`](src/main/java/com/example/mobtracker/BaritoneBridge.java) 用反射连接
+`baritone.api.BaritoneAPI`，拿到 `getFollowProcess()`，再取 `IFollowProcess` 接口上的
+`follow(Predicate<Entity>)` / `cancel()` / `isActive()`。
+
+- 用**接口方法签名**查找，避免整合包里实现类被混淆导致 `getMethod` 失败
+- 支持全局 `Predicate` 版本，直接复用本 Mod 的类型 / 白名单筛选，**完全不解析实体名**，
+  因此绕开了 `follow entity` 会踩到的 `NoSuchFieldError: field_191308_b`
+- 只在「开始跟随」的那一 tick 调用一次 `follow`，之后不再重复调用，避免反复重置寻路状态
+- 真实寻路完全交给 Baritone：A\* 路径、避障、跳跃、跨台阶、后台寻路都是它自带的
+
+停止距离由 Baritone 的 `followRadius` 设置决定（默认 2 格），GUI 里的「停距」对它无效。
+
+### 2. 内置简易跟随（回退）
+
+客户端没有 Baritone（或 API 不兼容）时启用：
+
+- 把 `player.movementInput` 替换为自定义的 `FollowInput`，每 tick 朝目标转向前进
+- 转向速率由 `followRotationSpeed` 限制，不会瞬间甩头
+- 距离小于「停距」就停步，方便直接近战
+- 连续 8 tick 没位移判定为卡住，自动左右侧移绕行；卡太久就反向
+- `collidedHorizontally`、长期卡住、或目标高出 0.6 格以上时自动跳跃（受「自动跳跃」开关控制）
+- 关闭追踪时把玩家原本的 `MovementInput` 原样放回
+
+### 粘性跟随
+
+`wantFollow` 只取决于三个条件：`G` 开关打开、`autoFollow` 为开、玩家存活。
+**刻意不检查**下面这些瞬时状态，因为它们会把 Baritone 的寻路误掐断：
+
+| 被排除的条件 | 原因 |
+|---|---|
+| 是否打开了 GUI / 聊天框 | Baritone 本就支持后台寻路，开背包继续追 |
+| 窗口焦点是否在游戏上 | 同上 |
+| `EntityTracker.tracked` 是否为空 | 小半径下目标会短暂脱离扫描范围，但 Baritone 的谓词会自己在世界里找目标 |
+
+所以只有按 `G` 关闭追踪或玩家死亡，才会真正调用 `cancel()` 并恢复手动控制。
+
+---
+
+## HUD 状态说明
+
+左上角第一行形如 `[追踪中] 3 个目标 · 半径 16 格 · Baritone寻路中`：
+
+| 状态文字 | 含义 |
+|---|---|
+| `Baritone寻路中`（绿） | 已接入 Baritone，由它的 A\* 寻路追击 |
+| `简易跟随中`（绿） | 未检测到 Baritone，使用内置直线跟随 |
+| `仅显示`（红） | 关闭了自动跟随，只画框和连线 |
+
+HUD 关闭后只显示 `[追踪中] [Baritone寻路] / [简易跟随] / [仅显示]` 这一行。
+目标列表最多列出最近 8 个，格式为 `名字 距离m HP 当前/最大`。
+
+---
+
+## 从源码构建
+
+需要 **JDK 8**。项目自带 Gradle Wrapper（4.9）与 ForgeGradle 3 配置。
+
+```bash
+# macOS / Linux
+./gradlew build
+
+# Windows
+gradlew.bat build
+```
+
+产物：`build/libs/mobtracker-1.0.0.jar`
+
+> 首次构建会下载 Gradle 发行版、Forge 与 MCP 映射，需要联网并等待数分钟。
+> 建议设置 `JAVA_HOME` 指向 JDK 8，更高版本的 JDK 无法编译 1.12.2 的 ForgeGradle 项目。
+
+调试运行（自动拉起一个装好本 Mod 的客户端）：
+
+```bash
+./gradlew runClient
+```
+
+---
+
+## 项目结构
+
+```text
+src/main/java/com/example/mobtracker/
+├── MobTracker.java        # @Mod 主类，注册配置与代理
+├── KeyBindings.java       # G / O 按键注册与处理
+├── Config.java            # config/mobtracker.cfg 读写
+├── EntityTracker.java     # 每 4 tick 扫描、过滤、排序目标
+├── AutoFollow.java        # 跟随调度 + 内置 FollowInput
+├── BaritoneBridge.java    # 反射接入 Baritone follow API
+├── RenderHandler.java     # 3D 线框 / 连线 / HUD 渲染
+├── GuiConfigScreen.java   # 游戏内配置界面
+└── proxy/                 # 客户端 / 服务端代理
+```
+
+---
+
+## 常见问题
+
+**Q：按 G 没反应？**
+确认已进入世界（不是主菜单 / 服务器选择界面），并检查「选项 → 控制」里
+「怪物追踪」分类下的键位是否和其它 Mod 冲突。聊天框打开时按键会被输入框吃掉。
+
+**Q：HUD 显示「简易跟随中」，但客户端明明有 Baritone？**
+说明 `baritone.api.BaritoneAPI` 反射失败（版本差异或 API 被裁掉），此时
+`logs/latest.log` 里会有 `[MobTracker-Baritone]` 开头的一行原因。内置跟随只能在平地直线追，
+复杂地形容易卡住。
+
+**Q：追踪框不显示？**
+依次检查：`G` 是否开启、半径是否过小、怪物类型过滤是否把目标排除了、
+配置里 `renderBox` / `renderLine` 是否都关了。
+
+**Q：白名单里写了名字但没生效？**
+确认「怪物类型」切到了「自定义白名单」；名字建议用 F3 悬停看到的注册名，或直接填中文显示名。
+
+**Q：半径被改成了 16，我明明设过 48？**
+旧版本默认值是 48，`1.0.0` 在首次加载时会把「仍是 48 的旧默认值」自动降到 16，
+只迁移一次（`radiusMigratedV2` 标记），之后手动设的值不会再被覆盖。
+
+**Q：跟随时按键没反应？**
+自动跟随会覆盖移动输入，按 `G` 关闭追踪即可立刻恢复手动控制，同时自动 `cancel()` Baritone 的 follow。
+
+---
+
+## 注意事项
+
+- 这是**客户端 Mod**，服务器无需安装，只影响你自己的画面与移动
+- 部分服务器把「高亮其他生物」或「自动移动」视为作弊 / 反作弊重点检测对象，
+  进服前请先阅读服务器规则，后果自负
+- 追踪框用的是实体原版包围盒；模组生物如果包围盒异常，看起来可能会偏大或偏小
+- 追踪半径按以玩家为中心的立方体计算（X/Y/Z 各 ±半径），不是球体
+- 只追踪 `EntityLivingBase`，**主动跳过其他玩家**，因此不会高亮 PVP 目标
+- 与 OptiFine、Shaders 共存未做专门适配；线框使用 `RenderWorldLastEvent` + 关闭深度测试绘制，
+  光影包下可能出现线条被覆盖或颜色偏差
+- 已知小问题：配置界面的「取消」按钮不会回滚已修改的值（关闭界面即保存），
+  需要恢复请手动编辑 `config/mobtracker.cfg`
+
+---
+
+## English Summary
+
+A client-side Minecraft 1.12.2 Forge mod that scans nearby mobs, draws 3D highlight boxes,
+lines and a HUD, and hands the nearest matching mob to the client's built-in **Baritone**
+A\* pathfinder via `IFollowProcess.follow(Predicate<Entity>)` — no chat commands, no entity-name
+lookup, so it avoids the `NoSuchFieldError: field_191308_b` crash of `follow entity`.
+Without Baritone it falls back to a simple built-in follow.
+
+- **Keys**: `G` toggle tracking, `O` open config GUI (rebindable under Controls)
+- **Install**: drop `mobtracker-1.0.0.jar` into `.minecraft/mods` (Forge 1.12.2)
+- **Config**: in-game GUI or `config/mobtracker.cfg` — radius 1–128, mob category,
+  custom whitelist, box/line/HUD toggles, box color, max targets, stop distance,
+  auto-follow and auto-jump
+- **Client-only**, no server installation required; check your server rules before using
+  auto-follow or entity highlighting

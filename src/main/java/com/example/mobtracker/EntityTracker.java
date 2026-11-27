@@ -1,0 +1,221 @@
+package com.example.mobtracker;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLiving;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.EnumCreatureType;
+import net.minecraft.entity.monster.IMob;
+import net.minecraft.entity.passive.EntityAnimal;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.math.AxisAlignedBB;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 核心追踪逻辑：每 tick 扫描附近的生物，按配置和距离筛选，保存当前目标列表。
+ * 纯客户端实现，不发送任何聊天指令，因此完全绕开 Baritone 的 field_191308_b 问题。
+ */
+public class EntityTracker {
+    public static boolean enabled = false;
+
+    /** 当前锁定的目标（按距离排序） */
+    public static final List<EntityLivingBase> tracked = new ArrayList<EntityLivingBase>();
+
+    @SubscribeEvent
+    public void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) {
+            return;
+        }
+
+        EntityPlayer player = Minecraft.getMinecraft().player;
+        if (player == null || player.world == null) {
+            tracked.clear();
+            return;
+        }
+
+        if (!enabled) {
+            if (!tracked.isEmpty()) {
+                tracked.clear();
+            }
+            return;
+        }
+
+        // 每 4 tick 刷新一次目标，避免每帧扫描带来的性能开销
+        if ((player.ticksExisted & 3) != 0) {
+            return;
+        }
+
+        Set<String> whitelist = buildWhitelist();
+        double radiusSq = Config.trackingRadius * Config.trackingRadius;
+
+        List<EntityLivingBase> candidates = new ArrayList<EntityLivingBase>();
+        AxisAlignedBB searchBox = new AxisAlignedBB(
+                player.posX - Config.trackingRadius, player.posY - Config.trackingRadius, player.posZ - Config.trackingRadius,
+                player.posX + Config.trackingRadius, player.posY + Config.trackingRadius, player.posZ + Config.trackingRadius);
+
+        List<Entity> entities = player.world.getEntitiesWithinAABB(Entity.class, searchBox);
+        for (Entity entity : entities) {
+            if (!(entity instanceof EntityLivingBase)) {
+                continue;
+            }
+            if (entity == player || entity.isDead) {
+                continue;
+            }
+            // 跳过其他玩家，只追踪生物
+            if (entity instanceof EntityPlayer) {
+                continue;
+            }
+
+            EntityLivingBase living = (EntityLivingBase) entity;
+
+            if (!matchesCategory(living, whitelist)) {
+                continue;
+            }
+
+            double distSq = player.getDistanceSq(living);
+            if (distSq > radiusSq) {
+                continue;
+            }
+            candidates.add(living);
+        }
+
+        // 最近的排前面，并限制最大数量
+        final EntityPlayer finalPlayer = player;
+        candidates.sort(new Comparator<EntityLivingBase>() {
+            @Override
+            public int compare(EntityLivingBase a, EntityLivingBase b) {
+                return Double.compare(finalPlayer.getDistanceSq(a), finalPlayer.getDistanceSq(b));
+            }
+        });
+
+        tracked.clear();
+        int limit = Math.min(Config.maxTargets, candidates.size());
+        for (int i = 0; i < limit; i++) {
+            tracked.add(candidates.get(i));
+        }
+    }
+
+    /**
+     * 供 Baritone 谓词复用：判断一个实体是否符合当前配置的类型/白名单过滤。
+     * 只按类型匹配，不做距离判断（跟随时的距离由 Baritone 自己维护）。
+     */
+    public static boolean matchesConfig(Entity entity) {
+        if (!(entity instanceof EntityLivingBase)) {
+            return false;
+        }
+        EntityLivingBase living = (EntityLivingBase) entity;
+        if (entity instanceof EntityPlayer || entity.isDead) {
+            return false;
+        }
+        return matchesCategory(living, buildWhitelist());
+    }
+
+    /** 判断一个实体是否符合配置的类型过滤 */
+    private static boolean matchesCategory(EntityLivingBase entity, Set<String> whitelist) {
+        switch (Config.mobCategory) {
+            case 1: // 敌对生物
+                return entity instanceof IMob;
+            case 2: // 中立 / 被动生物
+                return entity instanceof EntityAnimal;
+            case 3: // 自定义白名单（注册名 / 中文名 / 类名，不区分大小写）
+                return matchesWhitelist(entity, whitelist);
+            case 0: // 全部生物
+            default:
+                return true;
+        }
+    }
+
+    /**
+     * 白名单匹配：注册名（去掉 minecraft: 等命名空间）、本地化显示名、类名三者任一命中即可。
+     * 因此 chicken / Chicken / minecraft:chicken / 鸡 都能匹配到鸡。
+     */
+    private static boolean matchesWhitelist(EntityLivingBase entity, Set<String> whitelist) {
+        if (whitelist.isEmpty()) {
+            return false;
+        }
+        if (whitelist.contains(normalize(rawEntityName(entity)))) {
+            return true;
+        }
+        String display = entity.getName();
+        if (display != null && whitelist.contains(normalize(display))) {
+            return true;
+        }
+        String cls = entity.getClass().getSimpleName();
+        if (cls.startsWith("Entity") && cls.length() > 6) {
+            cls = cls.substring(6);
+        }
+        return whitelist.contains(normalize(cls));
+    }
+
+    /** 取实体原始注册名，例如 minecraft:chicken。被 coremod 改坏时退回类名 */
+    private static String rawEntityName(EntityLivingBase entity) {
+        try {
+            String name = net.minecraft.entity.EntityList.getEntityString(entity);
+            if (name != null && !name.isEmpty()) {
+                return name;
+            }
+        } catch (Throwable ignored) {
+            // 某些改版客户端里该字段被改动，用类名兜底
+        }
+        return entity.getClass().getSimpleName();
+    }
+
+    /** 归一化：小写、去命名空间前缀、去空格 */
+    private static String normalize(String s) {
+        if (s == null) {
+            return "";
+        }
+        String out = s.trim().toLowerCase(java.util.Locale.ROOT);
+        int colon = out.lastIndexOf(':');
+        if (colon >= 0 && colon < out.length() - 1) {
+            out = out.substring(colon + 1);
+        }
+        return out.replace(" ", "");
+    }
+
+    private static Set<String> buildWhitelist() {
+        Set<String> set = new HashSet<String>();
+        if (Config.customWhitelist == null) {
+            return set;
+        }
+        String[] parts = Config.customWhitelist.split("[,，]");
+        for (String part : parts) {
+            String normalized = normalize(part);
+            if (!normalized.isEmpty()) {
+                set.add(normalized);
+            }
+        }
+        return set;
+    }
+
+    /** 给 GUI 显示用：把类型枚举转成中文名 */
+    public static String categoryName() {
+        switch (Config.mobCategory) {
+            case 1:
+                return "敌对生物";
+            case 2:
+                return "中立/被动";
+            case 3:
+                return "自定义白名单";
+            case 0:
+            default:
+                return "全部生物";
+        }
+    }
+
+    /** 给 HUD 用：优先显示本地化名称（中文客户端里是“鸡”之类） */
+    public static String displayName(EntityLivingBase entity) {
+        String name = entity.getName();
+        if (name == null || name.isEmpty()) {
+            name = normalize(rawEntityName(entity));
+        }
+        return name;
+    }
+}

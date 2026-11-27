@@ -1,0 +1,179 @@
+package com.example.mobtracker;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.ScaledResolution;
+import net.minecraft.client.renderer.BufferBuilder;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.math.AxisAlignedBB;
+import net.minecraft.util.text.TextFormatting;
+import net.minecraftforge.client.event.RenderGameOverlayEvent;
+import net.minecraftforge.client.event.RenderWorldLastEvent;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import org.lwjgl.opengl.GL11;
+
+/**
+ * 渲染层：在世界坐标里画追踪框和连线，在 HUD 上显示目标信息。
+ */
+public class RenderHandler {
+
+    @SubscribeEvent
+    public void onRenderWorldLast(RenderWorldLastEvent event) {
+        if (!EntityTracker.enabled || EntityTracker.tracked.isEmpty()) {
+            return;
+        }
+        if (!Config.renderBox && !Config.renderLine) {
+            return;
+        }
+
+        EntityPlayer player = Minecraft.getMinecraft().player;
+        if (player == null) {
+            return;
+        }
+
+        float partialTicks = event.getPartialTicks();
+        double px = player.lastTickPosX + (player.posX - player.lastTickPosX) * partialTicks;
+        double py = player.lastTickPosY + (player.posY - player.lastTickPosY) * partialTicks;
+        double pz = player.lastTickPosZ + (player.posZ - player.lastTickPosZ) * partialTicks;
+
+        float r = ((Config.boxColor >> 16) & 0xFF) / 255.0F;
+        float g = ((Config.boxColor >> 8) & 0xFF) / 255.0F;
+        float b = (Config.boxColor & 0xFF) / 255.0F;
+
+        GlStateManager.pushMatrix();
+        GlStateManager.disableTexture2D();
+        GlStateManager.enableBlend();
+        GlStateManager.disableDepth();
+        GlStateManager.tryBlendFuncSeparate(
+                GlStateManager.SourceFactor.SRC_ALPHA,
+                GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                GlStateManager.SourceFactor.ONE,
+                GlStateManager.DestFactor.ZERO);
+        GlStateManager.glLineWidth(2.0F);
+
+        Tessellator tessellator = Tessellator.getInstance();
+        BufferBuilder buffer = tessellator.getBuffer();
+
+        // 连线
+        if (Config.renderLine) {
+            buffer.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
+            for (EntityLivingBase target : EntityTracker.tracked) {
+                if (target.isDead) {
+                    continue;
+                }
+                double tx = target.lastTickPosX + (target.posX - target.lastTickPosX) * partialTicks;
+                double ty = target.lastTickPosY + (target.posY - target.lastTickPosY) * partialTicks + target.height * 0.5D;
+                double tz = target.lastTickPosZ + (target.posZ - target.lastTickPosZ) * partialTicks;
+                addVertex(buffer, px - px, py - py + player.eyeHeight, pz - pz, 0.25F, 0.85F, 0.85F, 0.35F);
+                addVertex(buffer, tx - px, ty - py, tz - pz, r, g, b, 0.75F);
+            }
+            tessellator.draw();
+        }
+
+        // 追踪框（用插值后的实体包围盒）
+        if (Config.renderBox) {
+            buffer.begin(GL11.GL_LINES, DefaultVertexFormats.POSITION_COLOR);
+            for (EntityLivingBase target : EntityTracker.tracked) {
+                if (target.isDead) {
+                    continue;
+                }
+                double tx = target.lastTickPosX + (target.posX - target.lastTickPosX) * partialTicks;
+                double ty = target.lastTickPosY + (target.posY - target.lastTickPosY) * partialTicks;
+                double tz = target.lastTickPosZ + (target.posZ - target.lastTickPosZ) * partialTicks;
+                AxisAlignedBB bb = target.getEntityBoundingBox()
+                        .offset(tx - target.posX, ty - target.posY, tz - target.posZ)
+                        .offset(-px, -py, -pz);
+                drawBox(buffer, bb, r, g, b, 0.9F);
+            }
+            tessellator.draw();
+        }
+
+        GlStateManager.enableDepth();
+        GlStateManager.disableBlend();
+        GlStateManager.enableTexture2D();
+        GlStateManager.popMatrix();
+    }
+
+    /** 在 HUD 左上角列出当前目标 */
+    @SubscribeEvent
+    public void onRenderOverlay(RenderGameOverlayEvent.Text event) {
+        if (!EntityTracker.enabled) {
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.player == null) {
+            return;
+        }
+
+        int y = 8;
+        if (Config.showHud) {
+            String header = TextFormatting.AQUA + "[追踪中] " + TextFormatting.GRAY
+                    + EntityTracker.tracked.size() + " 个目标 · 半径 " + (int) Config.trackingRadius + " 格"
+                    + (AutoFollow.following
+                        ? TextFormatting.GREEN + " · "
+                            + (AutoFollow.usingBaritone ? "Baritone寻路中" : "简易跟随中")
+                        : TextFormatting.RED + " · 仅显示");
+            mc.fontRenderer.drawStringWithShadow(header, 8, y, 0xFFFFFF);
+            y += 12;
+
+            int shown = 0;
+            for (EntityLivingBase target : EntityTracker.tracked) {
+                if (target.isDead || shown >= 8) {
+                    continue;
+                }
+                double dist = mc.player.getDistance(target);
+                String hp = String.format("%.0f/%.0f", target.getHealth(), target.getMaxHealth());
+                String line = TextFormatting.WHITE + EntityTracker.displayName(target)
+                        + TextFormatting.GRAY + "  " + String.format("%.1f", dist) + "m  HP " + hp;
+                mc.fontRenderer.drawStringWithShadow(line, 8, y, 0xFFFFFF);
+                y += 11;
+                shown++;
+            }
+        } else {
+            mc.fontRenderer.drawStringWithShadow(TextFormatting.AQUA + "[追踪中]"
+                    + (AutoFollow.following
+                        ? TextFormatting.GREEN + (AutoFollow.usingBaritone ? " [Baritone寻路]" : " [简易跟随]")
+                        : TextFormatting.RED + " [仅显示]"),
+                    8, y, 0xFFFFFF);
+        }
+    }
+
+    private static void addVertex(BufferBuilder buffer, double x, double y, double z,
+                                  float r, float g, float b, float a) {
+        buffer.pos(x, y, z).color(r, g, b, a).endVertex();
+    }
+
+    /** 画一个长方体线框（12 条边） */
+    private static void drawBox(BufferBuilder buffer, AxisAlignedBB bb,
+                                float r, float g, float b, float a) {
+        double x1 = bb.minX, y1 = bb.minY, z1 = bb.minZ;
+        double x2 = bb.maxX, y2 = bb.maxY, z2 = bb.maxZ;
+
+        // 底面 4 条
+        line(buffer, x1, y1, z1, x2, y1, z1, r, g, b, a);
+        line(buffer, x2, y1, z1, x2, y1, z2, r, g, b, a);
+        line(buffer, x2, y1, z2, x1, y1, z2, r, g, b, a);
+        line(buffer, x1, y1, z2, x1, y1, z1, r, g, b, a);
+        // 顶面 4 条
+        line(buffer, x1, y2, z1, x2, y2, z1, r, g, b, a);
+        line(buffer, x2, y2, z1, x2, y2, z2, r, g, b, a);
+        line(buffer, x2, y2, z2, x1, y2, z2, r, g, b, a);
+        line(buffer, x1, y2, z2, x1, y2, z1, r, g, b, a);
+        // 竖直 4 条
+        line(buffer, x1, y1, z1, x1, y2, z1, r, g, b, a);
+        line(buffer, x2, y1, z1, x2, y2, z1, r, g, b, a);
+        line(buffer, x2, y1, z2, x2, y2, z2, r, g, b, a);
+        line(buffer, x1, y1, z2, x1, y2, z2, r, g, b, a);
+    }
+
+    private static void line(BufferBuilder buffer,
+                             double x1, double y1, double z1,
+                             double x2, double y2, double z2,
+                             float r, float g, float b, float a) {
+        addVertex(buffer, x1, y1, z1, r, g, b, a);
+        addVertex(buffer, x2, y2, z2, r, g, b, a);
+    }
+}
