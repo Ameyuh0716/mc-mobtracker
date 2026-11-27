@@ -12,7 +12,7 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 
 | 项目 | 说明 |
 |---|---|
-| 版本 | 1.0.0 |
+| 版本 | 1.0.1 |
 | 游戏版本 | 1.12.2 |
 | 加载器 | Forge 14.23.5.2854 / 2860 |
 | 侧 | 仅客户端（Client-only） |
@@ -30,6 +30,7 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 - [HUD 状态说明](#hud-状态说明)
 - [从源码构建](#从源码构建)
 - [项目结构](#项目结构)
+- [更新日志](#更新日志)
 - [常见问题](#常见问题)
 - [注意事项](#注意事项)
 
@@ -45,7 +46,8 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 - **智能白名单**：注册名、`modid:name`、中文显示名、类名都能匹配，不区分大小写
 - **自动跟随**：有 Baritone 就用它的 A\* 寻路（自动绕障、跨台阶、后台继续追）；没有则降级为内置简易跟随
 - **粘性跟随**：打开聊天框、窗口失焦、目标短暂跑出扫描半径都不会中断寻路；只有按 `G` 关闭或玩家死亡才停止
-- **配置 GUI**：游戏内按 `O` 直接调参数，改动实时生效并写回配置文件
+- **可视化生物选择器**：网格列出所有已注册生物（刷怪蛋图标），点击即选、搜索框过滤、悬停看名字，不用再手敲白名单
+- **配置 GUI**：游戏内按 `O` 直接调参数，改动实时预览；「保存并关闭」写入、「取消」整体回滚
 
 ---
 
@@ -64,10 +66,10 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 ## 安装
 
 1. 确认客户端是 **Forge 1.12.2**（14.23.5.2854 或 2860 均可）
-2. 把 `mobtracker-1.0.0.jar` 放进 `.minecraft/mods`
+2. 把 `mobtracker-1.0.1.jar` 放进 `.minecraft/mods`
 3. 启动游戏，进入世界后按 `G` 开始追踪，按 `O` 打开配置
 
-> 仓库根目录的 `mobtracker-1.0.0.jar` 就是可直接安装的成品；也可以按
+> 仓库根目录的 `mobtracker-1.0.1.jar` 就是可直接安装的成品（Releases 里也有）；也可以按
 > [从源码构建](#从源码构建) 自己编译。
 
 ---
@@ -88,6 +90,7 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 | 追踪半径 | `16` 格 | 1 ~ 128 格 | GUI 里拖动滑条，最左端为 1 格 |
 | 怪物类型 | 全部生物 | 全部 / 敌对 / 中立·被动 / 自定义白名单 | 点按钮循环切换 |
 | 自定义白名单 | `cow,zombie,skeleton,creeper` | 逗号分隔 | 仅「自定义白名单」模式生效 |
+| 选择生物▸ | — | 按钮 | 打开可视化生物选择器，见下节 |
 | 追踪框 | 开 | 开 / 关 | 是否绘制目标包围盒 |
 | 连线 | 开 | 开 / 关 | 是否绘制玩家 → 目标连线 |
 | 信息 HUD | 开 | 开 / 关 | 关掉后只显示一行「[追踪中] + 状态」 |
@@ -118,6 +121,21 @@ chicken, Chicken, minecraft:chicken, 鸡
 所以模组生物写 `modid:name` 或直接写类名（如 `iceandfire:fire_dragon` / `FireDragon`）都行。
 
 > 白名单为空时，「自定义白名单」模式不会追踪任何生物。
+
+### 可视化生物选择器
+
+白名单输入框右侧的「选择生物▸」按钮会打开选择器，不用再记注册名：
+
+- 网格展示 1.12.2 已注册的全部生物，图标就是各自的**刷怪蛋**，按中文名排序
+- **点击**蛋切换选中（选中项附魔光效 + 金色边框），**滚轮**翻页，右侧有滚动条
+- **悬停**显示「中文名 / 注册名 / 是否已选中」
+- 顶部**搜索框**按中文名或注册名实时过滤
+- 「清空选择」一键取消全部勾选；「保存并返回」把结果写回白名单
+- 原有白名单里手输、映射不到注册名的项（如自定义中文别名）会原样保留
+- 保存后自动把「怪物类型」切到**自定义白名单**，否则设置不生效
+
+> 选择器只修改待保存的配置，不会立刻写文件：回到配置界面后点「保存并关闭」才落盘，
+> 点「取消」会连同这次勾选一起回滚。选择器里的「取消」/`ESC` 同样是放弃本次勾选。
 
 ### 配置文件示例
 
@@ -241,7 +259,7 @@ HUD 关闭后只显示 `[追踪中] [Baritone寻路] / [简易跟随] / [仅显�
 gradlew.bat build
 ```
 
-产物：`build/libs/mobtracker-1.0.0.jar`
+产物：`build/libs/mobtracker-1.0.1.jar`
 
 > 首次构建会下载 Gradle 发行版、Forge 与 MCP 映射，需要联网并等待数分钟。
 > 建议设置 `JAVA_HOME` 指向 JDK 8，更高版本的 JDK 无法编译 1.12.2 的 ForgeGradle 项目。
@@ -265,9 +283,27 @@ src/main/java/com/example/mobtracker/
 ├── AutoFollow.java        # 跟随调度 + 内置 FollowInput
 ├── BaritoneBridge.java    # 反射接入 Baritone follow API
 ├── RenderHandler.java     # 3D 线框 / 连线 / HUD 渲染
-├── GuiConfigScreen.java   # 游戏内配置界面
+├── GuiConfigScreen.java   # 游戏内配置界面（实时预览 + 保存 / 取消）
+├── GuiMobSelector.java    # 可视化生物选择器（刷怪蛋网格）
 └── proxy/                 # 客户端 / 服务端代理
 ```
+
+---
+
+## 更新日志
+
+### v1.0.1
+
+- 新增**可视化生物选择器**（配置界面里的「选择生物▸」）：刷怪蛋网格、点击选中、
+  搜索过滤、悬停提示，保存后自动切到「自定义白名单」
+- 修复配置界面的「取消」并**不生效**的问题：现在「取消」/`ESC` 会回滚所有设置且不写文件
+  （打开选择器期间也不会偷偷落盘）
+- 打开选择器前先同步滑条与输入框，返回后不会丢失刚调好的半径 / 手输内容
+
+### v1.0.0
+
+- 首个版本：附近生物扫描、3D 追踪框、玩家连线、HUD、类型过滤 / 白名单、
+  Baritone `follow(Predicate)` 自动跟随 + 内置简易跟随
 
 ---
 
@@ -295,6 +331,10 @@ src/main/java/com/example/mobtracker/
 
 **Q：跟随时按键没反应？**
 自动跟随会覆盖移动输入，按 `G` 关闭追踪即可立刻恢复手动控制，同时自动 `cancel()` Baritone 的 follow。
+
+**Q：选择器里搜不到某个生物？**
+选择器只列出已注册的 `EntityLivingBase` 且排除玩家，确认该生物已由对应 Mod 注册。
+也可以只输入注册名片段（如 `dragon`）或中文名的一部分来过滤。
 
 **Q：在配置界面调了半天，按 `ESC` 后全变回去了？**
 `ESC` 和「取消」是真正的回滚——会把所有设置还原成打开界面时的值。想保留改动请点
@@ -324,9 +364,12 @@ lookup, so it avoids the `NoSuchFieldError: field_191308_b` crash of `follow ent
 Without Baritone it falls back to a simple built-in follow.
 
 - **Keys**: `G` toggle tracking, `O` open config GUI (rebindable under Controls)
-- **Install**: drop `mobtracker-1.0.0.jar` into `.minecraft/mods` (Forge 1.12.2)
+- **Install**: drop `mobtracker-1.0.1.jar` into `.minecraft/mods` (Forge 1.12.2)
 - **Config**: in-game GUI or `config/mobtracker.cfg` — radius 1–128, mob category,
   custom whitelist, box/line/HUD toggles, box color, max targets, stop distance,
-  auto-follow and auto-jump
+  auto-follow and auto-jump. The GUI previews changes live: **Save** persists,
+  **Cancel** (or `ESC`) rolls everything back
+- **Visual mob picker**: the `选择生物▸` button opens a spawn-egg grid of every registered
+  mob with click-to-select, search and tooltips, writing straight into the whitelist
 - **Client-only**, no server installation required; check your server rules before using
   auto-follow or entity highlighting

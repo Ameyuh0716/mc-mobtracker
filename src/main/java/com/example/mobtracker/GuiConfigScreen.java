@@ -15,9 +15,17 @@ import java.io.IOException;
 public class GuiConfigScreen extends GuiScreen {
     private final GuiScreen parent;
 
+    /** 打开界面时的配置快照，「取消」时整体回滚 */
+    private final Snapshot snapshot;
+    /** 是否已经走过保存 / 取消流程，防止 onGuiClosed 重复处理 */
+    private boolean finished;
+    /** 正在打开子界面（生物选择器）时不要落盘，否则「取消」会失效 */
+    private boolean suppressSaveOnClose;
+
     private GuiSlider radiusSlider;
     private GuiButton categoryBtn;
     private GuiTextField whitelistField;
+    private GuiButton pickerBtn; // 打开可视化生物选择器
     private int whitelistLabelY; // 白名单提示文字单独占一行，避免压在上方按钮上
     private GuiButton boxBtn;
     private GuiButton lineBtn;
@@ -40,11 +48,6 @@ public class GuiConfigScreen extends GuiScreen {
             1.0D, 1.2D, 1.5D, 1.8D, 2.0D, 2.5D, 3.0D, 4.0D
     };
 
-    /** 打开界面时的配置快照，「取消」时整体回滚 */
-    private final Snapshot snapshot;
-    /** 是否已经走过保存 / 取消流程，防止 onGuiClosed 重复处理 */
-    private boolean finished;
-
     public GuiConfigScreen(GuiScreen parent) {
         this.parent = parent;
         this.snapshot = new Snapshot();
@@ -52,6 +55,8 @@ public class GuiConfigScreen extends GuiScreen {
 
     @Override
     public void initGui() {
+        // 从子界面（生物选择器）返回时会重新 init：恢复正常的关闭行为
+        suppressSaveOnClose = false;
         int cx = this.width / 2;
         int y = 40;
 
@@ -68,9 +73,11 @@ public class GuiConfigScreen extends GuiScreen {
         y += 46;
 
         whitelistLabelY = y - 12;
-        whitelistField = new GuiTextField(2, this.fontRenderer, cx - 150, y, 300, 20);
+        whitelistField = new GuiTextField(2, this.fontRenderer, cx - 150, y, 192, 20);
         whitelistField.setMaxStringLength(256);
         whitelistField.setText(Config.customWhitelist);
+        pickerBtn = new GuiButton(13, cx + 50, y, 100, 20, "选择生物▸");
+        this.buttonList.add(pickerBtn);
         y += 28;
 
         boxBtn = new GuiButton(3, cx - 150, y, 145, 20,
@@ -150,6 +157,13 @@ public class GuiConfigScreen extends GuiScreen {
                 Config.autoJump = !Config.autoJump;
                 autoJumpBtn.displayString = "自动跳跃: " + onOff(Config.autoJump);
                 break;
+            case 13:
+                // 打开可视化选择器前先把手输内容与滑条值写回，避免返回时被 initGui 冲掉
+                applyWidgetValues();
+                // 切换界面会触发本界面的 onGuiClosed，这里必须跳过落盘
+                suppressSaveOnClose = true;
+                this.mc.displayGuiScreen(new GuiMobSelector(this));
+                break;
             case 8:
                 applyAndClose();
                 break;
@@ -215,12 +229,13 @@ public class GuiConfigScreen extends GuiScreen {
 
     @Override
     public void onGuiClosed() {
-        // 兜底：被其它方式关闭（既没保存也没取消）时，把界面上已生效的值写回文件
-        if (!finished) {
-            finished = true;
-            applyWidgetValues();
-            Config.save();
+        // 去开子界面时不落盘；其余绕过按钮的关闭路径才把界面上已生效的值写回文件
+        if (suppressSaveOnClose || finished) {
+            return;
         }
+        finished = true;
+        applyWidgetValues();
+        Config.save();
     }
 
     private static String onOff(boolean value) {
