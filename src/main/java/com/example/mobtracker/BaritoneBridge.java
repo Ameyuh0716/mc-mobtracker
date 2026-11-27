@@ -102,6 +102,45 @@ public final class BaritoneBridge {
         }
     }
 
+    /**
+     * 读取 Baritone 的 freelook 设置。
+     *
+     * freelook=true 表示“寻路时不接管视角”，但 Baritone 只会把这个意愿用在它自己的
+     * 路径上。水下跟随走的是本 Mod 的内置跟随，Baritone 完全不参与，所以必须在这里
+     * 主动读出来，让内置跟随也遵守同一个意愿。
+     *
+     * 反射路径：BaritoneAPI.getSettings().freelook.value （Setting<Boolean>.value 是 public 字段）。
+     * 字段名各版本可能是 freelook / freeLook，两种都试；读不到就返回 false（保持旧的锁定视角行为）。
+     */
+    public static boolean isFreelook() {
+        if (!init()) {
+            return false;
+        }
+        try {
+            Class<?> apiClass = Class.forName("baritone.api.BaritoneAPI");
+            Object settings = apiClass.getMethod("getSettings").invoke(null);
+            if (settings == null) {
+                return false;
+            }
+            Object setting = null;
+            try {
+                setting = settings.getClass().getField("freelook").get(settings);
+            } catch (NoSuchFieldException e1) {
+                try {
+                    setting = settings.getClass().getField("freeLook").get(settings);
+                } catch (NoSuchFieldException ignored) {
+                }
+            }
+            if (setting == null) {
+                return false;
+            }
+            Object value = setting.getClass().getField("value").get(setting);
+            return value instanceof Boolean && (Boolean) value;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** 构造谓词：交给 Baritone 判断"该追哪些实体"，复用本 Mod 的类型/白名单筛选 */
     public static Predicate<Entity> buildFilter() {
         return new Predicate<Entity>() {

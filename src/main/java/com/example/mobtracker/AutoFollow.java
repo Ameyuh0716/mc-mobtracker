@@ -32,6 +32,26 @@ public class AutoFollow {
     public static boolean swimming = false;
     /** Baritone follow 是否已经发起过，避免模式切换时漏发或重复重置 */
     private static boolean baritoneStarted = false;
+    /**
+     * 当前是否处于“自由视角”跟随：角色照常朝目标移动，但不接管玩家镜头。
+     * 每 tick 由 shouldFreeLook() 刷新，渲染帧与移动输入都读它，避免重复反射。
+     */
+    public static boolean freeLookActive = false;
+
+    /**
+     * 决定是否自由视角。
+     * mode=1 强制自由；mode=2 强制跟随；mode=0 跟随 Baritone 的 freelook 设置
+     * （没装 Baritone 时 isFreelook() 返回 false，即保持旧的锁定视角行为）。
+     */
+    private static boolean shouldFreeLook() {
+        if (Config.followFreeLook == 1) {
+            return true;
+        }
+        if (Config.followFreeLook == 2) {
+            return false;
+        }
+        return BaritoneBridge.isFreelook();
+    }
 
     // ---- 逐帧平滑视角：tick 只有 20Hz，直接改 yaw 会看起来一顿一顿 ----
     private static float targetYaw;
@@ -60,6 +80,9 @@ public class AutoFollow {
             stopAll();
             return;
         }
+
+        // 每 tick 刷新一次自由视角状态（mode=0 时会读 Baritone 的 freelook 设置）
+        freeLookActive = shouldFreeLook();
 
         // ---- 水下场景改用内置游泳跟随 ----
         // Baritone 1.12.2 的寻路不会主动下潜（okIfWater 只管建造，assumeWalkOnWater 是水面行走），
@@ -130,6 +153,14 @@ public class AutoFollow {
             return;
         }
 
+        // 自由视角：镜头完全交给玩家，这里一帧都不写 yaw/pitch/head。
+        // 移动仍然照常（FollowInput 会把目标方向投影到玩家当前朝向），所以追怪不受影响。
+        // 注意必须重置 lastRenderNanos，否则从自由视角切回时第一帧 dt 会是巨大的累计值。
+        if (freeLookActive) {
+            lastRenderNanos = 0L;
+            return;
+        }
+
         long now = System.nanoTime();
         float dt = lastRenderNanos == 0L
                 ? 1.0F / 60.0F
@@ -165,6 +196,7 @@ public class AutoFollow {
         }
         following = false;
         swimming = false;
+        freeLookActive = false;
         hasTargetRotation = false;
         lastRenderNanos = 0L;
         Minecraft mc = Minecraft.getMinecraft();
@@ -272,10 +304,7 @@ public class AutoFollow {
                 return;
             }
 
-            // 接近目标时逐渐减速，避免来回过冲造成的抖动
-            float wantedForward = MathHelper.clamp((dist - stopDistance) / 2.0F, 0.35F, 1.0F);
-            moveForward += (wantedForward - moveForward) * 0.25F;
-
+            // 卡住检测（和视角模式无关，先算出来供侧移使用）
             if (lastX == 0.0D && lastZ == 0.0D) {
                 lastX = player.posX;
                 lastZ = player.posZ;
@@ -290,14 +319,44 @@ public class AutoFollow {
             } else {
                 stuckTicks = 0;
             }
-
-            // 侧移同样做渐变，避免卡住时左右硬切
-            float wantedStrafe = stuckTicks > 8 ? 0.45F * strafeDir : 0.0F;
-            moveStrafe += (wantedStrafe - moveStrafe) * 0.2F;
             if (stuckTicks > 32) {
                 strafeDir = -strafeDir;
                 stuckTicks = 8;
             }
+
+            // 接近目标时逐渐减速，避免来回过冲造成的抖动
+            float throttle = MathHelper.clamp((dist - stopDistance) / 2.0F, 0.35F, 1.0F);
+
+            // 目标的世界方向（水平面单位向量）
+            double dx = target.posX - player.posX;
+            double dz = target.posZ - player.posZ;
+            double horiz = Math.sqrt(dx * dx + dz * dz);
+            double nx = horiz > 1.0E-4D ? dx / horiz : 0.0D;
+            double nz = horiz > 1.0E-4D ? dz / horiz : 0.0D;
+
+            float wantedForward;
+            float wantedStrafe;
+            if (AutoFollow.freeLookActive) {
+                // 自由视角：镜头不转，把目标的世界方向投影到玩家当前朝向的前 / 右轴。
+                // 这样无论玩家看向哪里，角色都能游向目标——和 Baritone freelook 的行为一致。
+                // MC 约定：rotationYaw=0 朝 +Z；前进向量=(-sin,cos)，右移向量=(cos,sin)。
+                float yawRad = player.rotationYaw * 0.017453292F;
+                float sinY = MathHelper.sin(yawRad);
+                float cosY = MathHelper.cos(yawRad);
+                wantedForward = (float) (nx * -sinY + nz * cosY) * throttle;
+                wantedStrafe = (float) (nx * cosY + nz * sinY) * throttle;
+            } else {
+                // 锁定视角：镜头已经对准目标，直接朝前走即可
+                wantedForward = throttle;
+                wantedStrafe = 0.0F;
+            }
+
+            // 卡住时叠加侧移（相对玩家当前朝向），并全部做渐变避免硬切
+            if (stuckTicks > 8) {
+                wantedStrafe += 0.45F * strafeDir;
+            }
+            moveForward += (wantedForward - moveForward) * 0.25F;
+            moveStrafe += (wantedStrafe - moveStrafe) * 0.2F;
 
             if (player.isInWater()) {
                 // 水中按目标深度上浮 / 下潜，带迟滞：

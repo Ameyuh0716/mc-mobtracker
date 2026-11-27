@@ -47,6 +47,9 @@ public class Config {
     /* 每 tick 最大转向角度（度），越小转得越平滑 */
     public static double followRotationSpeed = 12.0D;
 
+    /* 跟随时视角模式：0=跟随Baritone的freelook设置  1=强制自由视角(不转镜头)  2=强制跟随视角(转镜头) */
+    public static int followFreeLook = 0;
+
     public static void init(File file) {
         config = new Configuration(file);
         load();
@@ -96,6 +99,13 @@ public class Config {
         followRotationSpeed = config.get(CAT, "followRotationSpeed", 12.0D,
                 "Maximum turn speed in degrees per tick").getDouble(12.0D);
 
+        followFreeLook = config.get(CAT, "followFreeLook", 0,
+                "Follow camera mode: 0=respect Baritone freelook, 1=always free look, 2=always follow camera")
+                .getInt(0);
+        if (followFreeLook < 0 || followFreeLook > 2) {
+            followFreeLook = 0;
+        }
+
         if (config.hasChanged()) {
             config.save();
         }
@@ -115,6 +125,7 @@ public class Config {
         config.get(CAT, "followStopDistance", 1.8D).set(followStopDistance);
         config.get(CAT, "autoJump", true).set(autoJump);
         config.get(CAT, "followRotationSpeed", 12.0D).set(followRotationSpeed);
+        config.get(CAT, "followFreeLook", 0).set(followFreeLook);
         if (config.hasChanged()) {
             config.save();
         }

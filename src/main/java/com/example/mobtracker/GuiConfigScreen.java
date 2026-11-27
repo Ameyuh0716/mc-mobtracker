@@ -35,6 +35,7 @@ public class GuiConfigScreen extends GuiScreen {
     private GuiButton stopDistBtn;
     private GuiButton autoFollowBtn;
     private GuiButton autoJumpBtn;
+    private GuiButton freeLookBtn;
     private GuiButton saveBtn;
     private GuiButton cancelBtn;
 
@@ -110,7 +111,12 @@ public class GuiConfigScreen extends GuiScreen {
                 "自动跳跃: " + onOff(Config.autoJump));
         this.buttonList.add(autoFollowBtn);
         this.buttonList.add(autoJumpBtn);
-        y += 32;
+        y += 24;
+
+        freeLookBtn = new GuiButton(14, cx - 150, y, 300, 20,
+                "跟随视角: " + freeLookName());
+        this.buttonList.add(freeLookBtn);
+        y += 30;
 
         saveBtn = new GuiButton(8, cx - 150, y, 145, 20, "保存并关闭");
         cancelBtn = new GuiButton(9, cx + 5, y, 145, 20, "取消");
@@ -156,6 +162,10 @@ public class GuiConfigScreen extends GuiScreen {
             case 12:
                 Config.autoJump = !Config.autoJump;
                 autoJumpBtn.displayString = "自动跳跃: " + onOff(Config.autoJump);
+                break;
+            case 14:
+                Config.followFreeLook = (Config.followFreeLook + 1) % 3;
+                freeLookBtn.displayString = "跟随视角: " + freeLookName();
                 break;
             case 13:
                 // 打开可视化选择器前先把手输内容与滑条值写回，避免返回时被 initGui 冲掉
@@ -242,6 +252,17 @@ public class GuiConfigScreen extends GuiScreen {
         return value ? "开" : "关";
     }
 
+    private static String freeLookName() {
+        switch (Config.followFreeLook) {
+            case 1:
+                return "始终自由(不转镜头)";
+            case 2:
+                return "始终跟随(转镜头)";
+            default:
+                return "随Baritone设置";
+        }
+    }
+
     private static double nextStopDistance(double current) {
         for (int i = 0; i < STOP_DISTANCES.length; i++) {
             if (Double.compare(STOP_DISTANCES[i], current) == 0) {
@@ -283,6 +304,7 @@ public class GuiConfigScreen extends GuiScreen {
         private final double followStopDistance = Config.followStopDistance;
         private final boolean autoJump = Config.autoJump;
         private final double followRotationSpeed = Config.followRotationSpeed;
+        private final int followFreeLook = Config.followFreeLook;
 
         private void restore() {
             Config.trackingRadius = trackingRadius;
@@ -297,6 +319,7 @@ public class GuiConfigScreen extends GuiScreen {
             Config.followStopDistance = followStopDistance;
             Config.autoJump = autoJump;
             Config.followRotationSpeed = followRotationSpeed;
+            Config.followFreeLook = followFreeLook;
         }
     }
 }

@@ -116,6 +116,8 @@ public class RenderHandler {
                     ? TextFormatting.GREEN + " · "
                         + (AutoFollow.swimming ? "水下游泳跟随"
                             : (AutoFollow.usingBaritone ? "Baritone寻路中" : "简易跟随中"))
+                        + (AutoFollow.freeLookActive && !AutoFollow.usingBaritone
+                            ? TextFormatting.AQUA + " [自由视角]" : "")
                     : TextFormatting.RED + " · 仅显示");
             mc.fontRenderer.drawStringWithShadow(header, 8, y, 0xFFFFFF);
             y += 12;
@@ -160,6 +162,8 @@ public class RenderHandler {
                     + (AutoFollow.following
                         ? TextFormatting.GREEN + (AutoFollow.swimming ? " [水下游泳跟随]"
                             : (AutoFollow.usingBaritone ? " [Baritone寻路]" : " [简易跟随]"))
+                            + (AutoFollow.freeLookActive && !AutoFollow.usingBaritone
+                                ? TextFormatting.AQUA + " [自由视角]" : "")
                         : TextFormatting.RED + " [仅显示]"),
                     8, y, 0xFFFFFF);
         }
