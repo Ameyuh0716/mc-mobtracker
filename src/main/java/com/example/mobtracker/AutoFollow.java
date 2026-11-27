@@ -28,6 +28,10 @@ public class AutoFollow {
     public static boolean usingBaritone = false;
     /** 当前是否真的在跟随，供 HUD 显示 */
     public static boolean following = false;
+    /** 当前是否在用内置游泳跟随（目标是水下生物） */
+    public static boolean swimming = false;
+    /** Baritone follow 是否已经发起过，避免模式切换时漏发或重复重置 */
+    private static boolean baritoneStarted = false;
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
@@ -51,24 +55,51 @@ public class AutoFollow {
             return;
         }
 
-        // ---- 优先使用 Baritone ----
-        if (BaritoneBridge.isAvailable()) {
+        // ---- 水下场景改用内置游泳跟随 ----
+        // Baritone 1.12.2 的寻路不会主动下潜（okIfWater 只管建造，assumeWalkOnWater 是水面行走），
+        // 而且玩家自己潜入水中时它也直接停摆。这两种情况都交给内置跟随：按深度 Shift 下潜 / Space 上浮。
+        EntityLivingBase nearest = EntityTracker.tracked.isEmpty()
+                ? null : EntityTracker.tracked.get(0);
+        boolean waterTarget = EntityTracker.isAquatic(nearest);
+        // player.inWater 是处理完水的浮力后更新的，入水当 tick 就会为真
+        boolean needSwim = waterTarget || player.isInWater();
+
+        // ---- 优先使用 Baritone（仅限玩家与目标都不在水里） ----
+        boolean wantBaritone = BaritoneBridge.isAvailable() && !needSwim;
+        if (wantBaritone) {
+            if (!usingBaritone && wasFollowing) {
+                // 从内置游泳切回 Baritone：先撤掉输入注入并复位内置状态
+                restore(player);
+                lastPlayer = null;
+                followInput = null;
+            }
             usingBaritone = true;
+            swimming = false;
             following = true;
             // 只在"开始跟随"时调用一次 follow，避免反复重置寻路
-            if (!wasFollowing) {
-                restore(player); // 先撤掉内置输入注入（如果有）
+            if (!baritoneStarted) {
                 BaritoneBridge.follow(BaritoneBridge.buildFilter());
+                baritoneStarted = true;
             }
             wasFollowing = true;
             return;
         }
 
-        // ---- 降级：内置简易跟随 ----
-        usingBaritone = false;
-        if (wasFollowing) {
+        // ---- 内置跟随（玩家/目标在水里，或没有 Baritone 时的降级） ----
+        if (usingBaritone && wasFollowing) {
             BaritoneBridge.cancel(); // 从 Baritone 切过来时先取消
+            baritoneStarted = false;
+            // Baritone 取消后它的输入注入可能残留，先换回一份干净的原版输入。
+            // 否则 followBuiltIn 会把 Baritone 的输入对象当成 originalInput 存下来，
+            // 之后 restore 把它放回去，玩家就一直停在原地。
+            MovementInputFromOptions clean = new MovementInputFromOptions(mc.gameSettings);
+            player.movementInput = clean;
+            originalInput = clean;
+            lastPlayer = player;
+            followInput = null;
         }
+        usingBaritone = false;
+        swimming = needSwim;
         wasFollowing = true;
         // 内置跟随依赖 tracked 列表选目标，列表空时只停步、不取消跟随状态
         followBuiltIn(player, mc);
@@ -78,9 +109,11 @@ public class AutoFollow {
     private static void stopAll() {
         if (wasFollowing) {
             BaritoneBridge.cancel();
+            baritoneStarted = false;
             wasFollowing = false;
         }
         following = false;
+        swimming = false;
         Minecraft mc = Minecraft.getMinecraft();
         restore(mc.player);
     }
@@ -134,10 +167,14 @@ public class AutoFollow {
 
     /** 关闭跟随时把玩家原本的输入对象放回去 */
     private static void restore(EntityPlayerSP player) {
-        if (player != null && originalInput != null
-                && player.movementInput instanceof FollowInput) {
-            player.movementInput = originalInput;
+        if (player != null && player.movementInput instanceof FollowInput) {
+            // 模式切换时 originalInput 可能已被清掉，用一份新的原版输入兜底，
+            // 避免玩家输入对象永久卡在 FollowInput 上
+            player.movementInput = originalInput != null ? originalInput
+                    : new MovementInputFromOptions(Minecraft.getMinecraft().gameSettings);
+            originalInput = null;
         }
+        followInput = null;
     }
 
     /**
@@ -198,7 +235,13 @@ public class AutoFollow {
                 }
             }
 
-            if (autoJump && (player.collidedHorizontally
+            if (player.isInWater()) {
+                // 水中：按目标深度决定上浮/下潜。岸边的自动跳跃逻辑在这里必须关掉，
+                // 否则一边按 Shift 下潜一边跳，会一直被顶回水面。
+                double dy = target.posY - player.posY;
+                sneak = dy < -0.6D;
+                jump = dy > 0.6D;
+            } else if (autoJump && (player.collidedHorizontally
                     || stuckTicks > 12
                     || target.posY > player.posY + 0.6D)) {
                 jump = true;

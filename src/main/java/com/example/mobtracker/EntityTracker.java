@@ -7,6 +7,7 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.EnumCreatureType;
 import net.minecraft.entity.monster.IMob;
 import net.minecraft.entity.passive.EntityAnimal;
+import net.minecraft.entity.passive.EntityWaterMob;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
@@ -121,6 +122,15 @@ public class EntityTracker {
     }
 
     /**
+     * 供跟随调度判断：目标是否在水里或属于水生生物。
+     * Baritone 1.12.2 的寻路不会主动下潜，这类目标改由内置游泳跟随处理。
+     */
+    public static boolean isAquatic(EntityLivingBase entity) {
+        return entity != null && !entity.isDead
+                && (entity.isInWater() || entity instanceof EntityWaterMob);
+    }
+
+    /**
      * 供 Baritone 谓词复用：判断一个实体是否符合当前配置的类型/白名单过滤。
      * 只按类型匹配，不做距离判断（跟随时的距离由 Baritone 自己维护）。
      */
@@ -140,8 +150,8 @@ public class EntityTracker {
         switch (Config.mobCategory) {
             case 1: // 敌对生物
                 return entity instanceof IMob;
-            case 2: // 中立 / 被动生物
-                return entity instanceof EntityAnimal;
+            case 2: // 中立 / 被动生物（含水生生物：1.12.2 的鱿鱼是 EntityWaterMob，不是 EntityAnimal）
+                return entity instanceof EntityAnimal || entity instanceof EntityWaterMob;
             case 3: // 自定义白名单（注册名 / 中文名 / 类名，不区分大小写）
                 return matchesWhitelist(entity, whitelist);
             case 0: // 全部生物
