@@ -24,3 +24,6 @@ bin/
 
 # macOS
 .DS_Store
+
+# Local release jars (published via GitHub Releases)
+/mobtracker-*.jar
