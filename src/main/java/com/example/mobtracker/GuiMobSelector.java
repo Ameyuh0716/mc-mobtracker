@@ -4,7 +4,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityList;
 import net.minecraft.entity.EntityLivingBase;
@@ -14,8 +13,6 @@ import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextFormatting;
-import net.minecraftforge.fml.common.registry.ForgeRegistries;
-import net.minecraftforge.fml.common.registry.EntityEntry;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
@@ -129,18 +126,16 @@ public class GuiMobSelector extends GuiScreen {
         Collections.sort(allEntities, new Comparator<String>() {
             @Override
             public int compare(String a, String b) {
-                return displayName(a).compareToIgnoreCase(displayName(b));
+                return MobNames.localized(a).compareToIgnoreCase(MobNames.localized(b));
             }
         });
     }
 
     private void applyFilter(String query) {
         filtered.clear();
-        String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         for (String id : allEntities) {
-            if (q.isEmpty()
-                    || id.toLowerCase(Locale.ROOT).contains(q)
-                    || displayName(id).toLowerCase(Locale.ROOT).contains(q)) {
+            // 中英文都能搜：中文名 / 注册名 / 本地化名任一命中即可
+            if (MobNames.matches(id, query)) {
                 filtered.add(id);
             }
         }
@@ -158,31 +153,11 @@ public class GuiMobSelector extends GuiScreen {
             String path = id.contains(":") ? id.substring(id.indexOf(':') + 1) : id;
             if (id.toLowerCase(Locale.ROOT).equals(raw.trim().toLowerCase(Locale.ROOT))
                     || path.toLowerCase(Locale.ROOT).equals(s)
-                    || displayName(id).toLowerCase(Locale.ROOT).equals(s)) {
+                    || MobNames.localized(id).toLowerCase(Locale.ROOT).equals(s)) {
                 return id;
             }
         }
         return null;
-    }
-
-    /** 取生物的本地化显示名：中文客户端显示“鸡”“牛”，找不到翻译时退回注册名 */
-    private static String displayName(String id) {
-        try {
-            ResourceLocation rl = new ResourceLocation(id);
-            EntityEntry entry = ForgeRegistries.ENTITIES.getValue(rl);
-            if (entry != null) {
-                String key = entry.getName();
-                if (key != null && !key.isEmpty()) {
-                    String translated = I18n.format(key);
-                    if (translated != null && !translated.isEmpty() && !translated.equals(key)) {
-                        return translated;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        int colon = id.lastIndexOf(':');
-        return colon >= 0 ? id.substring(colon + 1) : id;
     }
 
     private int gridLeft() {
@@ -271,7 +246,7 @@ public class GuiMobSelector extends GuiScreen {
             String id = filtered.get(hoverIndex);
             boolean sel = selected.contains(normalizeStoredKey(id));
             List<String> tip = new ArrayList<String>();
-            tip.add(TextFormatting.YELLOW + displayName(id));
+            tip.add(TextFormatting.YELLOW + MobNames.localized(id));
             tip.add(TextFormatting.GRAY + id);
             tip.add(sel ? TextFormatting.GREEN + "已选中 · 点击取消"
                         : TextFormatting.AQUA + "点击选中此生物");

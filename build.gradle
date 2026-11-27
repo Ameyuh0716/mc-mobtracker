@@ -11,7 +11,7 @@ buildscript {
 apply plugin: 'net.minecraftforge.gradle'
 apply plugin: 'eclipse'
 
-version = '1.0.3-beta4'
+version = '1.0.3-beta5'
 group = 'com.example.mobtracker'
 archivesBaseName = 'mobtracker'
 

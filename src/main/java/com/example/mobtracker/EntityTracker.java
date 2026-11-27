@@ -171,6 +171,11 @@ public class EntityTracker {
         if (whitelist.contains(normalize(rawEntityName(entity)))) {
             return true;
         }
+        // 内置中文名：让手输 “牛 / 僵尸” 也能匹配（英文客户端下 entity.getName() 只会给英文名）
+        String zh = MobNames.chinese(rawEntityName(entity));
+        if (zh != null && whitelist.contains(normalize(zh))) {
+            return true;
+        }
         String display = entity.getName();
         if (display != null && whitelist.contains(normalize(display))) {
             return true;
@@ -242,8 +247,12 @@ public class EntityTracker {
         }
     }
 
-    /** 给 HUD 用：优先显示本地化名称（中文客户端里是“鸡”之类） */
+    /** 给 HUD 用：优先显示内置中文名 / 本地化名，英文客户端下也能显示中文 */
     public static String displayName(EntityLivingBase entity) {
+        String zh = MobNames.chinese(rawEntityName(entity));
+        if (zh != null) {
+            return zh;
+        }
         String name = entity.getName();
         if (name == null || name.isEmpty()) {
             name = normalize(rawEntityName(entity));
