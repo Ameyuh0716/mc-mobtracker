@@ -33,6 +33,12 @@ public class AutoFollow {
     /** Baritone follow 是否已经发起过，避免模式切换时漏发或重复重置 */
     private static boolean baritoneStarted = false;
 
+    // ---- 逐帧平滑视角：tick 只有 20Hz，直接改 yaw 会看起来一顿一顿 ----
+    private static float targetYaw;
+    private static float targetPitch;
+    private static boolean hasTargetRotation = false;
+    private static long lastRenderNanos = 0L;
+
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.START) {
@@ -72,6 +78,8 @@ public class AutoFollow {
                 restore(player);
                 lastPlayer = null;
                 followInput = null;
+                hasTargetRotation = false;
+                lastRenderNanos = 0L;
             }
             usingBaritone = true;
             swimming = false;
@@ -105,6 +113,49 @@ public class AutoFollow {
         followBuiltIn(player, mc);
     }
 
+    /**
+     * 逐帧平滑视角。
+     * ClientTick 只有 20Hz，在那里直接写 rotationYaw 会天然一顿一顿；
+     * 这里按真实帧间隔做指数插值，帧率越高越顺滑，效果接近 Baritone 的镜头控制。
+     */
+    @SubscribeEvent
+    public void onRenderTick(TickEvent.RenderTickEvent event) {
+        if (event.phase != TickEvent.Phase.START) {
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        EntityPlayerSP player = mc.player;
+        if (player == null || player.isDead || !following || usingBaritone || !hasTargetRotation) {
+            lastRenderNanos = 0L;
+            return;
+        }
+
+        long now = System.nanoTime();
+        float dt = lastRenderNanos == 0L
+                ? 1.0F / 60.0F
+                : (now - lastRenderNanos) / 1000000000.0F;
+        lastRenderNanos = now;
+        dt = MathHelper.clamp(dt, 0.001F, 0.1F);
+
+        // 跟随速度配置现在控制“ responsiveness”，数值越大越快贴近目标朝向
+        float responsiveness = MathHelper.clamp((float) Config.followRotationSpeed * 0.8F, 2.0F, 14.0F);
+        float yawAlpha = 1.0F - (float) Math.exp(-dt * responsiveness);
+        float yawDiff = MathHelper.wrapDegrees(targetYaw - player.rotationYaw);
+        player.rotationYaw = MathHelper.wrapDegrees(player.rotationYaw
+                + MathHelper.clamp(yawDiff * yawAlpha, -8.0F, 8.0F));
+
+        // 俯仰用更慢的插值，水上/水下会自然看向目标，不会突然抬头低头
+        float pitchAlpha = 1.0F - (float) Math.exp(-dt * responsiveness * 0.65F);
+        float pitchDiff = targetPitch - player.rotationPitch;
+        player.rotationPitch = MathHelper.clamp(player.rotationPitch
+                + MathHelper.clamp(pitchDiff * pitchAlpha, -5.0F, 5.0F), -85.0F, 85.0F);
+
+        float headDiff = MathHelper.wrapDegrees(player.rotationYaw - player.rotationYawHead);
+        float headAlpha = 1.0F - (float) Math.exp(-dt * responsiveness * 0.7F);
+        player.rotationYawHead = MathHelper.wrapDegrees(player.rotationYawHead
+                + MathHelper.clamp(headDiff * headAlpha, -6.0F, 6.0F));
+    }
+
     /** 停止一切跟随：Baritone + 内置输入注入 */
     private static void stopAll() {
         if (wasFollowing) {
@@ -114,6 +165,8 @@ public class AutoFollow {
         }
         following = false;
         swimming = false;
+        hasTargetRotation = false;
+        lastRenderNanos = 0L;
         Minecraft mc = Minecraft.getMinecraft();
         restore(mc.player);
     }
@@ -130,12 +183,14 @@ public class AutoFollow {
 
         if (EntityTracker.tracked.isEmpty()) {
             following = false;
+            hasTargetRotation = false;
             restore(player);
             return;
         }
         EntityLivingBase target = EntityTracker.tracked.get(0);
         if (target == null || target.isDead) {
             following = false;
+            hasTargetRotation = false;
             restore(player);
             return;
         }
@@ -152,24 +207,15 @@ public class AutoFollow {
 
         double dx = target.posX - player.posX;
         double dz = target.posZ - player.posZ;
-        float targetYaw = (float) (Math.atan2(dz, dx) * 180.0D / Math.PI) - 90.0F;
-        float diff = MathHelper.wrapDegrees(targetYaw - player.rotationYaw);
-        float maxTurn = Math.max(0.5F, (float) Config.followRotationSpeed);
+        double dy = target.posY - player.posY;
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
 
-        // 平滑转向：按角度误差比例转动，而不是每 tick 硬转 maxTurn 度。
-        // 原来的固定步长在目标轻微移动时会形成“咔咔”方波式跳变，看起来就是视角抽搐。
-        float step = diff * 0.22F;
-        if (Math.abs(diff) < 0.8F) {
-            // 极小误差直接收敛，避免残留抖动
-            step = diff;
-        }
-        step = MathHelper.clamp(step, -maxTurn, maxTurn);
-        player.rotationYaw = MathHelper.wrapDegrees(player.rotationYaw + step);
-
-        // 头部朝向用更慢的插值跟随身体，避免视角跟着身体瞬间弹跳
-        float headDiff = MathHelper.wrapDegrees(player.rotationYaw - player.rotationYawHead);
-        player.rotationYawHead = MathHelper.wrapDegrees(player.rotationYawHead
-                + MathHelper.clamp(headDiff * 0.35F, -4.0F, 4.0F));
+        // 只记录目标朝向，真正转动放到 RenderTick 里逐帧插值。
+        // 20Hz 的 ClientTick 直接写 yaw 会天然“一顿一顿”，再怎么调系数也像掉帧。
+        targetYaw = (float) (Math.atan2(dz, dx) * 180.0D / Math.PI) - 90.0F;
+        targetPitch = (float) (-Math.atan2(dy, Math.max(0.5D, horizontal)) * 180.0D / Math.PI);
+        targetPitch = MathHelper.clamp(targetPitch, -30.0F, 30.0F);
+        hasTargetRotation = true;
 
         followInput.target = target;
         followInput.player = player;
