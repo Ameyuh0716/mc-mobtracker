@@ -154,9 +154,22 @@ public class AutoFollow {
         double dz = target.posZ - player.posZ;
         float targetYaw = (float) (Math.atan2(dz, dx) * 180.0D / Math.PI) - 90.0F;
         float diff = MathHelper.wrapDegrees(targetYaw - player.rotationYaw);
-        float maxTurn = (float) Config.followRotationSpeed;
-        player.rotationYaw += MathHelper.clamp(diff, -maxTurn, maxTurn);
-        player.rotationYawHead = player.rotationYaw;
+        float maxTurn = Math.max(0.5F, (float) Config.followRotationSpeed);
+
+        // 平滑转向：按角度误差比例转动，而不是每 tick 硬转 maxTurn 度。
+        // 原来的固定步长在目标轻微移动时会形成“咔咔”方波式跳变，看起来就是视角抽搐。
+        float step = diff * 0.22F;
+        if (Math.abs(diff) < 0.8F) {
+            // 极小误差直接收敛，避免残留抖动
+            step = diff;
+        }
+        step = MathHelper.clamp(step, -maxTurn, maxTurn);
+        player.rotationYaw = MathHelper.wrapDegrees(player.rotationYaw + step);
+
+        // 头部朝向用更慢的插值跟随身体，避免视角跟着身体瞬间弹跳
+        float headDiff = MathHelper.wrapDegrees(player.rotationYaw - player.rotationYawHead);
+        player.rotationYawHead = MathHelper.wrapDegrees(player.rotationYawHead
+                + MathHelper.clamp(headDiff * 0.35F, -4.0F, 4.0F));
 
         followInput.target = target;
         followInput.player = player;
@@ -189,6 +202,9 @@ public class AutoFollow {
         private double lastX;
         private double lastZ;
         private int strafeDir = 1;
+        /** 水中上浮 / 下潜的锁存状态，带迟滞，避免临界深度反复跳变 */
+        private boolean swimUp;
+        private boolean swimDown;
 
         public FollowInput(GameSettings settings) {
             super(settings);
@@ -204,13 +220,15 @@ public class AutoFollow {
 
             float dist = player.getDistance(target);
             if (dist <= stopDistance) {
-                moveForward = 0.0F;
-                moveStrafe = 0.0F;
+                // 接近目标时平滑收油，不要突然从全速切到 0
+                moveForward += (0.0F - moveForward) * 0.35F;
+                moveStrafe += (0.0F - moveStrafe) * 0.35F;
                 return;
             }
 
-            moveForward = 1.0F;
-            moveStrafe = 0.0F;
+            // 接近目标时逐渐减速，避免来回过冲造成的抖动
+            float wantedForward = MathHelper.clamp((dist - stopDistance) / 2.0F, 0.35F, 1.0F);
+            moveForward += (wantedForward - moveForward) * 0.25F;
 
             if (lastX == 0.0D && lastZ == 0.0D) {
                 lastX = player.posX;
@@ -227,24 +245,38 @@ public class AutoFollow {
                 stuckTicks = 0;
             }
 
-            if (stuckTicks > 8) {
-                moveStrafe = 0.55F * strafeDir;
-                if (stuckTicks > 32) {
-                    strafeDir = -strafeDir;
-                    stuckTicks = 8;
-                }
+            // 侧移同样做渐变，避免卡住时左右硬切
+            float wantedStrafe = stuckTicks > 8 ? 0.45F * strafeDir : 0.0F;
+            moveStrafe += (wantedStrafe - moveStrafe) * 0.2F;
+            if (stuckTicks > 32) {
+                strafeDir = -strafeDir;
+                stuckTicks = 8;
             }
 
             if (player.isInWater()) {
-                // 水中：按目标深度决定上浮/下潜。岸边的自动跳跃逻辑在这里必须关掉，
-                // 否则一边按 Shift 下潜一边跳，会一直被顶回水面。
+                // 水中按目标深度上浮 / 下潜，带迟滞：
+                // 超过 0.8 格才启动，回到 0.25 格内才松开，避免临界点反复跳变。
                 double dy = target.posY - player.posY;
-                sneak = dy < -0.6D;
-                jump = dy > 0.6D;
-            } else if (autoJump && (player.collidedHorizontally
-                    || stuckTicks > 12
-                    || target.posY > player.posY + 0.6D)) {
-                jump = true;
+                if (!swimUp && dy > 0.8D) {
+                    swimUp = true;
+                } else if (swimUp && dy < 0.25D) {
+                    swimUp = false;
+                }
+                if (!swimDown && dy < -0.8D) {
+                    swimDown = true;
+                } else if (swimDown && dy > -0.25D) {
+                    swimDown = false;
+                }
+                jump = swimUp;
+                sneak = swimDown;
+            } else {
+                swimUp = false;
+                swimDown = false;
+                if (autoJump && player.onGround && (player.collidedHorizontally
+                        || stuckTicks > 12
+                        || target.posY > player.posY + 0.6D)) {
+                    jump = true;
+                }
             }
         }
     }
