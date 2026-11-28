@@ -320,6 +320,15 @@ public class AutoFollow {
         private double lastX;
         private double lastZ;
         private int strafeDir = 1;
+        /**
+         * 渐变状态必须保存在自己的字段里，绝不能用 moveForward/moveStrafe 本身。
+         * 原因：super.updatePlayerMoveState() 每次调用开头都会把这两个字段清零，
+         * 如果直接 "moveForward += (want-move)*alpha"，每 tick 都从 0 起步，
+         * 数值永远停在 want*alpha（约 0.22），达不到疾跑阈值 0.8，
+         * 表现就是水中只能走路、疾跑瞬间被原版取消。
+         */
+        private float smoothForward;
+        private float smoothStrafe;
 
         public FollowInput(GameSettings settings) {
             super(settings);
@@ -336,8 +345,10 @@ public class AutoFollow {
             float dist = player.getDistance(target);
             if (dist <= stopDistance) {
                 // 接近目标时平滑收油，不要突然从全速切到 0
-                moveForward += (0.0F - moveForward) * 0.35F;
-                moveStrafe += (0.0F - moveStrafe) * 0.35F;
+                smoothForward += (0.0F - smoothForward) * 0.35F;
+                smoothStrafe += (0.0F - smoothStrafe) * 0.35F;
+                moveForward = smoothForward;
+                moveStrafe = smoothStrafe;
                 // 停下时立刻关掉疾跑，否则会冲过目标
                 player.setSprinting(false);
                 return;
@@ -400,12 +411,16 @@ public class AutoFollow {
                 wantedStrafe = 0.0F;
             }
 
-            // 卡住时叠加侧移（相对玩家当前朝向），并全部做渐变避免硬切
+            // 卡住时叠加侧移（相对玩家当前朝向），并全部做渐变避免硬切。
+            // 渐变写在自己的持久字段上，最后统一写入 moveForward/moveStrafe；
+            // 直接写这两个字段会被下一 tick 的 super() 清零，导致永远加速不起来。
             if (stuckTicks > 8) {
                 wantedStrafe += 0.45F * strafeDir;
             }
-            moveForward += (wantedForward - moveForward) * 0.25F;
-            moveStrafe += (wantedStrafe - moveStrafe) * 0.2F;
+            smoothForward += (wantedForward - smoothForward) * 0.25F;
+            smoothStrafe += (wantedStrafe - smoothStrafe) * 0.2F;
+            moveForward = smoothForward;
+            moveStrafe = smoothStrafe;
 
             if (player.isInWater()) {
                 // 关键：绝对不要用 sneak 下潜。1.12.2 里潜行会把水平速度压到 25%，
