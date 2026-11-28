@@ -10,11 +10,11 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 
 **纯客户端实现，不发送任何聊天指令，服务器不需要安装。**
 
-> **当前版本：`1.0.3` 正式版**。新增水下追踪、自由视角跟随、中文搜索等，详见下方更新日志。升级前建议备份 `config/mobtracker.json`。
+> **当前版本：`1.0.5` 正式版**。修复水下追踪速度与中文名显示，详见下方更新日志。升级前建议备份 `config/mobtracker.json`。
 
 | 项目 | 说明 |
 |---|---|
-| 版本 | 1.0.3 |
+| 版本 | 1.0.5 |
 | 游戏版本 | 1.12.2 |
 | 加载器 | Forge 14.23.5.2854 / 2860 |
 | 侧 | 仅客户端（Client-only） |
@@ -68,10 +68,10 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 ## 安装
 
 1. 确认客户端是 **Forge 1.12.2**（14.23.5.2854 或 2860 均可）
-2. 把 `mobtracker-1.0.2.jar` 放进 `.minecraft/mods`
+2. 把 `mobtracker-1.0.5.jar` 放进 `.minecraft/mods`
 3. 启动游戏，进入世界后按 `G` 开始追踪，按 `O` 打开配置
 
-> 仓库根目录的 `mobtracker-1.0.2.jar` 就是可直接安装的成品（Releases 里也有）；也可以按
+> 仓库根目录的 `mobtracker-1.0.5.jar` 就是可直接安装的成品（Releases 里也有）；也可以按
 > [从源码构建](#从源码构建) 自己编译。
 
 ---
@@ -273,7 +273,7 @@ HUD 关闭后只显示 `[追踪中] [Baritone寻路] / [水下游泳跟随] / [�
 gradlew.bat build
 ```
 
-产物：`build/libs/mobtracker-1.0.2.jar`
+产物：`build/libs/mobtracker-1.0.5.jar`
 
 > 首次构建会下载 Gradle 发行版、Forge 与 MCP 映射，需要联网并等待数分钟。
 > 建议设置 `JAVA_HOME` 指向 JDK 8，更高版本的 JDK 无法编译 1.12.2 的 ForgeGradle 项目。
@@ -305,6 +305,20 @@ src/main/java/com/example/mobtracker/
 ---
 
 ## 更新日志
+
+### v1.0.5
+
+**水下追踪速度修复**
+- 修复**岸上龟速 / 水里蠕动**：旧版用 `Shift` 下潜，1.12.2 里潜行会把水平速度压到 25% 且禁止疾跑；现在改为直接控制垂直速度，不再潜行
+- 水下自动跟随现在会**主动疾跑**，油门保持在全速区间；到达目标时自动收油，避免冲过头
+- 自由视角（`freelook`）下也能正常疾跑：目标投影值会抬到疾跑阈值以上
+- 修复**渐变油门被每帧清零**导致疾跑永远触发不了的隐蔽 bug（改用持久字段保存平滑值）
+- 岸上继续用 Baritone 寻路绕障，只有真正下水才切内置游泳跟随
+
+**中文名显示修复**
+- 修复部分生物（如 `villager_golem` 铁傀儡）在选择器里仍显示英文注册名的问题
+- 完整恢复 1.12.2 的中文名解析：按实体类名键（`entity.VillagerGolem.name`）查询，直接读取 `zh_cn.lang`，内置全部 49 种原版生物中文名
+- 搜索、排序、悬停提示、白名单的中文匹配在所有语言环境下都可用
 
 ### v1.0.3
 
@@ -405,7 +419,7 @@ lookup, so it avoids the `NoSuchFieldError: field_191308_b` crash of `follow ent
 Without Baritone it falls back to a simple built-in follow.
 
 - **Keys**: `G` toggle tracking, `O` open config GUI (rebindable under Controls)
-- **Install**: drop `mobtracker-1.0.2.jar` into `.minecraft/mods` (Forge 1.12.2)
+- **Install**: drop `mobtracker-1.0.5.jar` into `.minecraft/mods` (Forge 1.12.2)
 - **Config**: in-game GUI or `config/mobtracker.cfg` — radius 1–128, mob category,
   custom whitelist, box/line/HUD toggles, box color, max targets, stop distance,
   auto-follow and auto-jump. The GUI previews changes live: **Save** persists,
