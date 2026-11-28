@@ -86,14 +86,19 @@ public class AutoFollow {
 
         // ---- 水下场景改用内置游泳跟随 ----
         // Baritone 1.12.2 的寻路不会主动下潜（okIfWater 只管建造，assumeWalkOnWater 是水面行走），
-        // 而且玩家自己潜入水中时它也直接停摆。这两种情况都交给内置跟随：按深度 Shift 下潜 / Space 上浮。
+        // 而且玩家自己潜入水中时它也直接停摆。这两种情况都交给内置跟随：
+        // 直接写 motionY 控制上浮下潜，水平移动保持全速（不用 Shift，见 applySwimMotion）。
         EntityLivingBase nearest = EntityTracker.tracked.isEmpty()
                 ? null : EntityTracker.tracked.get(0);
         boolean waterTarget = EntityTracker.isAquatic(nearest);
-        // player.inWater 是处理完水的浮力后更新的，入水当 tick 就会为真
-        boolean needSwim = waterTarget || player.isInWater();
+        // 只有玩家真正下水（或已经贴到水边、马上要下水）才切内置游泳。
+        // 旧版用 waterTarget 判断，导致玩家还在岸上就禁用 Baritone 退化成直线跟随，
+        // 既不能绕障，又会在浅水边缘误触下潜锁存，表现就是"陆地龟速"。
+        boolean nearWaterEdge = waterTarget && nearest != null
+                && player.getDistanceSq(nearest) < 16.0D;
+        boolean needSwim = player.isInWater() || nearWaterEdge;
 
-        // ---- 优先使用 Baritone（仅限玩家与目标都不在水里） ----
+        // ---- 优先使用 Baritone（玩家还在岸上时照常用它寻路到水边） ----
         boolean wantBaritone = BaritoneBridge.isAvailable() && !needSwim;
         if (wantBaritone) {
             if (!usingBaritone && wasFollowing) {
@@ -254,6 +259,41 @@ public class AutoFollow {
         followInput.stopDistance = (float) Config.followStopDistance;
         followInput.autoJump = Config.autoJump;
         following = true;
+
+        // 水下垂直控制直接写 motionY（见 applySwimMotion），这里必须保证
+        // FollowInput 不会把 sneak 设成 true，否则水平速度会被压到 25%。
+        applySwimMotion(player, target);
+    }
+
+    /**
+     * 水下垂直运动：直接给 motionY 加速度，而不是靠按住 Shift 下潜。
+     *
+     * 原因：1.12.2 里 sneak=true 会把水平移动速度乘 0.25，玩家在水里
+     * 一边按 Shift 一边前进就只剩四分之一速度，看起来就是"蠕动"。
+     * 直接改 motionY 只影响垂直分量，水平全速保留。
+     *
+     * 带死区和迟滞：目标在 ±0.6 格内不施加垂直推力，靠水自身的阻尼缓慢
+     * 停住；超过 0.6 格才加速，避免临近深度时上下反复抖动。
+     */
+    private static void applySwimMotion(EntityPlayerSP player, EntityLivingBase target) {
+        if (!player.isInWater() || target == null || target.isDead) {
+            return;
+        }
+        double dy = target.posY - player.posY;
+        // 目标明显在上方/下方才推，中间 zone 交给水的阻尼自然减速
+        float accel = 0.0F;
+        if (dy > 0.6D) {
+            accel = 0.055F;
+        } else if (dy < -0.6D) {
+            accel = -0.055F;
+        }
+        // 目标越远垂直方向推力越足，但封顶，防止瞬间窜出去
+        accel *= MathHelper.clamp((float) Math.abs(dy) / 2.0F, 0.5F, 1.6F);
+
+        // 平滑逼近期望垂直速度，不要在正负之间硬切。
+        // 水下阻力较大，0.09~0.16 的 motionY 足以稳定上浮/下潜。
+        float desiredVy = MathHelper.clamp(accel * 2.2F, -0.14F, 0.14F);
+        player.motionY += (desiredVy - player.motionY) * 0.35F;
     }
 
     /** 关闭跟随时把玩家原本的输入对象放回去 */
@@ -280,9 +320,6 @@ public class AutoFollow {
         private double lastX;
         private double lastZ;
         private int strafeDir = 1;
-        /** 水中上浮 / 下潜的锁存状态，带迟滞，避免临界深度反复跳变 */
-        private boolean swimUp;
-        private boolean swimDown;
 
         public FollowInput(GameSettings settings) {
             super(settings);
@@ -301,6 +338,8 @@ public class AutoFollow {
                 // 接近目标时平滑收油，不要突然从全速切到 0
                 moveForward += (0.0F - moveForward) * 0.35F;
                 moveStrafe += (0.0F - moveStrafe) * 0.35F;
+                // 停下时立刻关掉疾跑，否则会冲过目标
+                player.setSprinting(false);
                 return;
             }
 
@@ -324,8 +363,10 @@ public class AutoFollow {
                 stuckTicks = 8;
             }
 
-            // 接近目标时逐渐减速，避免来回过冲造成的抖动
-            float throttle = MathHelper.clamp((dist - stopDistance) / 2.0F, 0.35F, 1.0F);
+            // 收油区间收窄到 1.2 格，下限 0.9 —— 关键：MC 要求 moveForward >= 0.8
+            // 才会启动/维持疾跑，旧版 0.35/0.55 的下限让疾跑永远无法触发，
+            // 全程只能走路，水里自然慢得像蠕动。
+            float throttle = MathHelper.clamp((dist - stopDistance) / 1.2F, 0.9F, 1.0F);
 
             // 目标的世界方向（水平面单位向量）
             double dx = target.posX - player.posX;
@@ -345,6 +386,14 @@ public class AutoFollow {
                 float cosY = MathHelper.cos(yawRad);
                 wantedForward = (float) (nx * -sinY + nz * cosY) * throttle;
                 wantedStrafe = (float) (nx * cosY + nz * sinY) * throttle;
+                // 自由视角下目标在侧面时投影出的 forward 会 < 0.8，原版会立刻取消
+                // 疾跑（维持条件要求 moveForward >= 0.8）。这里把 forward 抬到阈值以上，
+                // 同时按比例缩小 strafe，让合成方向仍大致指向目标，夹角只会略微收敛。
+                // 目标在正侧/正后方（forward <= 0.1）时不强行处理，避免方向大乱。
+                if (wantedForward > 0.1F && wantedForward < 0.85F) {
+                    wantedStrafe *= wantedForward / 0.85F;
+                    wantedForward = 0.85F;
+                }
             } else {
                 // 锁定视角：镜头已经对准目标，直接朝前走即可
                 wantedForward = throttle;
@@ -359,24 +408,28 @@ public class AutoFollow {
             moveStrafe += (wantedStrafe - moveStrafe) * 0.2F;
 
             if (player.isInWater()) {
-                // 水中按目标深度上浮 / 下潜，带迟滞：
-                // 超过 0.8 格才启动，回到 0.25 格内才松开，避免临界点反复跳变。
-                double dy = target.posY - player.posY;
-                if (!swimUp && dy > 0.8D) {
-                    swimUp = true;
-                } else if (swimUp && dy < 0.25D) {
-                    swimUp = false;
+                // 关键：绝对不要用 sneak 下潜。1.12.2 里潜行会把水平速度压到 25%，
+                // 而且是疾跑的硬条件（onLivingUpdate 里 !isSneaking 才允许 sprint），
+                // 这是水中"蠕动"的根源。垂直运动已由 applySwimMotion 直接写 motionY。
+                sneak = false;
+                jump = false;
+                // 主动开启疾跑：原版只有在 keyBindSprint 按下时才 sprint，自动跟随
+                // 没人按键，所以必须自己 setSprinting(true)。配合上面 0.9 的油门，
+                // 满足 moveForward >= 0.8 后原版会维持疾跑，水中速度直接翻倍。
+                // 饥饿值见底（<6）时 canSprint 为 false，原版会强制取消，属正常机制。
+                if (!player.collidedHorizontally) {
+                    player.setSprinting(true);
                 }
-                if (!swimDown && dy < -0.8D) {
-                    swimDown = true;
-                } else if (swimDown && dy > -0.25D) {
-                    swimDown = false;
+                // 水里撞墙时给一点上浮帮助越过石头/水草。
+                if (stuckTicks > 14) {
+                    jump = true;
                 }
-                jump = swimUp;
-                sneak = swimDown;
             } else {
-                swimUp = false;
-                swimDown = false;
+                // 陆地内置跟随同样需要疾跑（没有 Baritone 时），否则一路走路。
+                sneak = false;
+                if (!player.collidedHorizontally && moveForward > 0.8F) {
+                    player.setSprinting(true);
+                }
                 if (autoJump && player.onGround && (player.collidedHorizontally
                         || stuckTicks > 12
                         || target.posY > player.posY + 0.6D)) {
