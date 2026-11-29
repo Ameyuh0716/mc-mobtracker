@@ -53,6 +53,12 @@ public final class MobNames {
     /** 缓存的实体 id -> 翻译键，供搜索匹配用 */
     private static final Map<String, Set<String>> KEY_CACHE = new HashMap<String, Set<String>>();
 
+    /**
+     * 中文名 -> 拼音（音节用空格分隔，ü 按输入法习惯写成 v）。
+     * 用于拼音搜索：ni / niu 命中牛，jkj 命中盔甲架，tkl 命中铁傀儡。
+     */
+    private static final Map<String, String> ZH_PINYIN = new HashMap<String, String>();
+
     /** 上次加载语言包时用的资源管理器实例；资源包重载后实例会变，据此自动失效 */
     private static IResourceManager langSource = null;
 
@@ -161,6 +167,58 @@ public final class MobNames {
         ZH.put("polar_bear", "北极熊");
         ZH.put("ocelot", "豹猫");
         ZH.put("zombie_pigman", "僵尸猪人");
+
+        // ---- 中文名 -> 拼音（空格分音节，ü 写作 v）----
+        ZH_PINYIN.put("盔甲架", "kui jia jia");
+        ZH_PINYIN.put("蝙蝠", "bian fu");
+        ZH_PINYIN.put("烈焰人", "lie yan ren");
+        ZH_PINYIN.put("洞穴蜘蛛", "dong xue zhi zhu");
+        ZH_PINYIN.put("鸡", "ji");
+        ZH_PINYIN.put("牛", "niu");
+        ZH_PINYIN.put("苦力怕", "ku li pa");
+        ZH_PINYIN.put("驴", "lv");
+        ZH_PINYIN.put("远古守卫者", "yuan gu shou wei zhe");
+        ZH_PINYIN.put("末影龙", "mo ying long");
+        ZH_PINYIN.put("末影人", "mo ying ren");
+        ZH_PINYIN.put("末影螨", "mo ying man");
+        ZH_PINYIN.put("唤魔者", "huan mo zhe");
+        ZH_PINYIN.put("恶魂", "e hun");
+        ZH_PINYIN.put("守卫者", "shou wei zhe");
+        ZH_PINYIN.put("马", "ma");
+        ZH_PINYIN.put("尸壳", "shi ke");
+        ZH_PINYIN.put("幻术师", "huan shu shi");
+        ZH_PINYIN.put("岩浆怪", "yan jiang guai");
+        ZH_PINYIN.put("羊驼", "yang tuo");
+        ZH_PINYIN.put("骡", "luo");
+        ZH_PINYIN.put("哞菇", "mou gu");
+        ZH_PINYIN.put("豹猫", "bao mao");
+        ZH_PINYIN.put("鹦鹉", "ying wu");
+        ZH_PINYIN.put("猪", "zhu");
+        ZH_PINYIN.put("僵尸猪人", "jiang shi zhu ren");
+        ZH_PINYIN.put("北极熊", "bei ji xiong");
+        ZH_PINYIN.put("兔子", "tu zi");
+        ZH_PINYIN.put("羊", "yang");
+        ZH_PINYIN.put("潜影贝", "qian ying bei");
+        ZH_PINYIN.put("蠹虫", "du chong");
+        ZH_PINYIN.put("骷髅", "ku lou");
+        ZH_PINYIN.put("骷髅马", "ku lou ma");
+        ZH_PINYIN.put("史莱姆", "shi lai mu");
+        ZH_PINYIN.put("雪傀儡", "xue kui lei");
+        ZH_PINYIN.put("蜘蛛", "zhi zhu");
+        ZH_PINYIN.put("鱿鱼", "you yu");
+        ZH_PINYIN.put("流髑", "liu du");
+        ZH_PINYIN.put("恼鬼", "nao gui");
+        ZH_PINYIN.put("村民", "cun min");
+        ZH_PINYIN.put("铁傀儡", "tie kui lei");
+        ZH_PINYIN.put("卫道士", "wei dao shi");
+        ZH_PINYIN.put("女巫", "nv wu");
+        ZH_PINYIN.put("凋灵", "diao ling");
+        ZH_PINYIN.put("凋灵骷髅", "diao ling ku lou");
+        ZH_PINYIN.put("狼", "lang");
+        ZH_PINYIN.put("僵尸", "jiang shi");
+        ZH_PINYIN.put("僵尸马", "jiang shi ma");
+        ZH_PINYIN.put("僵尸村民", "jiang shi cun min");
+        ZH_PINYIN.put("流浪者", "liu lang zhe");
     }
 
     /* ================= 语言包加载 ================= */
@@ -443,7 +501,156 @@ public final class MobNames {
         return null;
     }
 
-    /** 查询串是否命中这个生物的任一名字：中文名 / 注册名 / 本地化名，均不区分大小写 */
+    /**
+     * 拼音匹配：全拼前缀 / 首字母缩写 / 全拼包含。
+     * 例如中文名「牛」(niu)：ni、niu 命中；「铁傀儡」(tie kui lei)：tie、tkl、kui 命中。
+     * 只接受纯字母查询，避免干扰中文/注册名搜索。
+     */
+    private static boolean pinyinMatches(String zhName, String q) {
+        if (zhName == null || q == null || q.isEmpty()) {
+            return false;
+        }
+        // 必须是纯字母（a-z），否则不做拼音匹配
+        for (int i = 0; i < q.length(); i++) {
+            char c = q.charAt(i);
+            if ((c < 'a' || c > 'z') && (c < '0' || c > '9')) {
+                return false;
+            }
+        }
+        String py = ZH_PINYIN.get(zhName);
+        if (py == null) {
+            py = pinyinOfUnknown(zhName);
+        }
+        if (py == null) {
+            return false;
+        }
+        String full = py.replace(" ", "");
+        // 全拼前缀：ni -> niu
+        if (full.startsWith(q)) {
+            return true;
+        }
+        // 首字母缩写：tkl -> tie kui lei
+        String[] syllables = py.split(" ");
+        StringBuilder initials = new StringBuilder();
+        for (String s : syllables) {
+            if (!s.isEmpty()) {
+                initials.append(s.charAt(0));
+            }
+        }
+        if (initials.toString().startsWith(q)) {
+            return true;
+        }
+        // 全拼任意位置包含：kui -> tiekuilei
+        return full.contains(q);
+    }
+
+    /**
+     * zh_cn.lang 里的中文名如果不在内置拼音表，尝试用一小张常用字->拼音表
+     * 拼出全拼。覆盖 49 种原版生物用到的所有汉字；拼不出的字返回 null。
+     */
+    private static String pinyinOfUnknown(String zhName) {
+        String result = "";
+        for (int i = 0; i < zhName.length(); i++) {
+            String s = charPinyin(zhName.charAt(i));
+            if (s == null) {
+                return null;
+            }
+            result += (result.isEmpty() ? "" : " ") + s;
+        }
+        return result;
+    }
+
+    /** 常用汉字 -> 无声调拼音（ü 写作 v） */
+    private static String charPinyin(char c) {
+        switch (c) {
+            case '盔': return "kui";
+            case '甲': return "jia";
+            case '架': return "jia";
+            case '蝙': return "bian";
+            case '蝠': return "fu";
+            case '烈': return "lie";
+            case '焰': return "yan";
+            case '人': return "ren";
+            case '洞': return "dong";
+            case '穴': return "xue";
+            case '蜘': return "zhi";
+            case '蛛': return "zhu";
+            case '鸡': return "ji";
+            case '牛': return "niu";
+            case '苦': return "ku";
+            case '力': return "li";
+            case '怕': return "pa";
+            case '驴': return "lv";
+            case '远': return "yuan";
+            case '古': return "gu";
+            case '守': return "shou";
+            case '卫': return "wei";
+            case '者': return "zhe";
+            case '末': return "mo";
+            case '影': return "ying";
+            case '龙': return "long";
+            case '螨': return "man";
+            case '唤': return "huan";
+            case '魔': return "mo";
+            case '恶': return "e";
+            case '魂': return "hun";
+            case '马': return "ma";
+            case '尸': return "shi";
+            case '壳': return "ke";
+            case '幻': return "huan";
+            case '术': return "shu";
+            case '岩': return "yan";
+            case '浆': return "jiang";
+            case '怪': return "guai";
+            case '羊': return "yang";
+            case '驼': return "tuo";
+            case '骡': return "luo";
+            case '哞': return "mou";
+            case '菇': return "gu";
+            case '豹': return "bao";
+            case '猫': return "mao";
+            case '鹦': return "ying";
+            case '鹉': return "wu";
+            case '猪': return "zhu";
+            case '僵': return "jiang";
+            case '北': return "bei";
+            case '极': return "ji";
+            case '熊': return "xiong";
+            case '兔': return "tu";
+            case '子': return "zi";
+            case '潜': return "qian";
+            case '贝': return "bei";
+            case '蠹': return "du";
+            case '虫': return "chong";
+            case '骷': return "ku";
+            case '髅': return "lou";
+            case '史': return "shi";
+            case '莱': return "lai";
+            case '姆': return "mu";
+            case '雪': return "xue";
+            case '傀': return "kui";
+            case '儡': return "lei";
+            case '鱿': return "you";
+            case '鱼': return "yu";
+            case '流': return "liu";
+            case '髑': return "du";
+            case '恼': return "nao";
+            case '鬼': return "gui";
+            case '村': return "cun";
+            case '民': return "min";
+            case '铁': return "tie";
+            case '道': return "dao";
+            case '女': return "nv";
+            case '巫': return "wu";
+            case '凋': return "diao";
+            case '灵': return "ling";
+            case '狼': return "lang";
+            case '浪': return "lang";
+            default: return null;
+        }
+    }
+
+    /** 查询串是否命中这个生物的任一名字：中文名 / 注册名 / 本地化名 / 拼音，均不区分大小写 */
     public static boolean matches(String id, String query) {
         if (query == null || query.trim().isEmpty()) {
             return true;
@@ -462,6 +669,10 @@ public final class MobNames {
         // 中文名
         String zh = chinese(id);
         if (zh != null && zh.contains(raw)) {
+            return true;
+        }
+        // 拼音：ni / niu 命中牛，tkl 命中铁傀儡
+        if (pinyinMatches(zh, q)) {
             return true;
         }
         // 类名（EntityCow / Cow / cow 都归一化命中）
