@@ -11,7 +11,7 @@ public class Config {
     private static Configuration config;
     private static final String CAT = "general";
 
-    /* 追踪半径（格）：最小 1 格，默认 16 格 */
+    /* 锚点半径（格）：锚点模式开启时以锚点为中心搜怪；关闭时仍以玩家为中心 */
     public static double trackingRadius = 16.0D;
 
     /* 怪物类型过滤：0=全部  1=敌对  2=中立/被动  3=自定义白名单 */
@@ -49,6 +49,12 @@ public class Config {
 
     /* 跟随时视角模式：0=跟随Baritone的freelook设置  1=强制自由视角(不转镜头)  2=强制跟随视角(转镜头) */
     public static int followFreeLook = 0;
+
+    /* 锚点模式：开启追踪时记下当前位置为刷新点，击杀目标后自动回锚点再继续追怪 */
+    public static boolean anchorMode = true;
+
+    /* 回到锚点多少格算到达（仅在配置文件里可调） */
+    public static double anchorReturnDistance = 2.5D;
 
     public static void init(File file) {
         config = new Configuration(file);
@@ -106,6 +112,15 @@ public class Config {
             followFreeLook = 0;
         }
 
+        anchorMode = config.get(CAT, "anchorMode", true,
+                "Return to the spawn anchor after the tracked mob dies").getBoolean();
+
+        anchorReturnDistance = config.get(CAT, "anchorReturnDistance", 2.5D,
+                "Distance considered 'back at anchor'").getDouble(2.5D);
+        if (anchorReturnDistance < 1.0D) {
+            anchorReturnDistance = 1.0D;
+        }
+
         if (config.hasChanged()) {
             config.save();
         }
@@ -126,6 +141,8 @@ public class Config {
         config.get(CAT, "autoJump", true).set(autoJump);
         config.get(CAT, "followRotationSpeed", 12.0D).set(followRotationSpeed);
         config.get(CAT, "followFreeLook", 0).set(followFreeLook);
+        config.get(CAT, "anchorMode", true).set(anchorMode);
+        config.get(CAT, "anchorReturnDistance", 2.5D).set(anchorReturnDistance);
         if (config.hasChanged()) {
             config.save();
         }

@@ -111,14 +111,27 @@ public class RenderHandler {
         int y = 8;
         if (Config.showHud) {
             String header = TextFormatting.AQUA + "[追踪中] " + TextFormatting.GRAY
-                    + EntityTracker.tracked.size() + " 个目标 · 半径 " + (int) Config.trackingRadius + " 格"
+                    + EntityTracker.tracked.size() + " 个目标 · "
+                    + (Config.anchorMode && AnchorManager.hasAnchor ? "锚点半径 " : "半径 ")
+                    + (int) Config.trackingRadius + " 格"
                     + (AutoFollow.following
                     ? TextFormatting.GREEN + " · "
                         + (AutoFollow.swimming ? "水下游泳跟随"
-                            : (AutoFollow.usingBaritone ? "Baritone寻路中" : "简易跟随中"))
+                            : (AutoFollow.usingBaritone
+                                ? (AnchorManager.isReturning() ? "Baritone回锚中" : "Baritone寻路中")
+                                : (AnchorManager.isReturning() ? "直线回锚中" : "简易跟随中")))
                         + (AutoFollow.freeLookActive && !AutoFollow.usingBaritone
                             ? TextFormatting.AQUA + " [自由视角]" : "")
                     : TextFormatting.RED + " · 仅显示");
+            if (Config.anchorMode && AnchorManager.hasAnchor
+                    && AnchorManager.anchorDimension == mc.player.dimension) {
+                header += TextFormatting.GOLD + " · 锚点 "
+                        + String.format("%.1f", AnchorManager.distanceToAnchor(mc.player)) + "格";
+                if (AnchorManager.isReturning()) {
+                    header += TextFormatting.YELLOW + " [回锚点中: "
+                            + AnchorManager.returnReason + "]";
+                }
+            }
             mc.fontRenderer.drawStringWithShadow(header, 8, y, 0xFFFFFF);
             y += 12;
 
@@ -129,7 +142,9 @@ public class RenderHandler {
                 }
                 double dist = mc.player.getDistance(target);
                 String hp = String.format("%.0f/%.0f", target.getHealth(), target.getMaxHealth());
-                String line = TextFormatting.WHITE + EntityTracker.displayName(target)
+                String mark = (Config.anchorMode && AnchorManager.lockedTarget == target)
+                        ? TextFormatting.GREEN + "[锁] " : "";
+                String line = mark + TextFormatting.WHITE + EntityTracker.displayName(target)
                         + TextFormatting.GRAY + "  " + String.format("%.1f", dist) + "m  HP " + hp;
                 mc.fontRenderer.drawStringWithShadow(line, 8, y, 0xFFFFFF);
                 y += 11;
@@ -161,7 +176,9 @@ public class RenderHandler {
             mc.fontRenderer.drawStringWithShadow(TextFormatting.AQUA + "[追踪中]"
                     + (AutoFollow.following
                         ? TextFormatting.GREEN + (AutoFollow.swimming ? " [水下游泳跟随]"
-                            : (AutoFollow.usingBaritone ? " [Baritone寻路]" : " [简易跟随]"))
+                            : (AutoFollow.usingBaritone
+                                ? (AnchorManager.isReturning() ? " [Baritone回锚]" : " [Baritone寻路]")
+                                : (AnchorManager.isReturning() ? " [直线回锚]" : " [简易跟随]")))
                             + (AutoFollow.freeLookActive && !AutoFollow.usingBaritone
                                 ? TextFormatting.AQUA + " [自由视角]" : "")
                         : TextFormatting.RED + " [仅显示]"),

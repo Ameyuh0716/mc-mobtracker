@@ -32,6 +32,22 @@ public class AutoFollow {
     public static boolean swimming = false;
     /** Baritone follow 是否已经发起过，避免模式切换时漏发或重复重置 */
     private static boolean baritoneStarted = false;
+    /** 上一次交给 Baritone 的锁定目标；null 表示用的是通配谓词 */
+    private static EntityLivingBase lastFilterTarget = null;
+
+    // ---- 回锚点（Baritone goto）状态 ----
+    /** 回锚点是否已交给 Baritone goto 接管 */
+    private static boolean anchorGotoActive = false;
+    /** 本次回锚已经过的 tick 数，用于超时判定 */
+    private static int anchorGotoTicks = 0;
+    /** 连续多少 tick 没有明显靠近，用于判定“卡住” */
+    private static int anchorGotoStallTicks = 0;
+    /** 上一 tick 记录的离锚距离 */
+    private static double anchorGotoLastDist = Double.MAX_VALUE;
+    /** 出发时的离锚距离，用于估算超时上限 */
+    private static double anchorGotoStartDist = 0.0D;
+    /** 本次回锚已经放弃 goto，纯粹用内置移动收尾（避免反复重试 goto 抖动） */
+    private static boolean anchorGotoGaveUp = false;
     /**
      * 当前是否处于“自由视角”跟随：角色照常朝目标移动，但不接管玩家镜头。
      * 每 tick 由 shouldFreeLook() 刷新，渲染帧与移动输入都读它，避免重复反射。
@@ -77,6 +93,7 @@ public class AutoFollow {
                 && player != null && !player.isDead;
 
         if (!wantFollow) {
+            AnchorManager.resetOnDisable();
             stopAll();
             return;
         }
@@ -84,12 +101,37 @@ public class AutoFollow {
         // 每 tick 刷新一次自由视角状态（mode=0 时会读 Baritone 的 freelook 设置）
         freeLookActive = shouldFreeLook();
 
+        // ---- 锚点模式状态机：目标被击杀/消失后先回家，到了再继续追 ----
+        boolean returning = AnchorManager.tick(player);
+        boolean anchored = Config.anchorMode && AnchorManager.hasAnchor;
+        if (returning) {
+            followAnchor(player, mc);
+            return;
+        }
+
+        // 不在回锚：清掉 goto 留下的 goal/路径。
+        // custom goal 不清会一直压在 follow 上面，导致“到家了却不追怪”。
+        resetAnchorGoto();
+
+        // 锁定目标只在“没有”的时候挑一次：从 HUD/框同一份列表里取最近的，
+        // 避免 Baritone 追的怪和左上角显示的对不上。
+        if (anchored && AnchorManager.lockedTarget == null && !EntityTracker.tracked.isEmpty()) {
+            for (EntityLivingBase candidate : EntityTracker.tracked) {
+                if (candidate != null && !candidate.isDead
+                        && EntityTracker.matchesConfig(candidate)) {
+                    AnchorManager.lockedTarget = candidate;
+                    break;
+                }
+            }
+        }
+
         // ---- 水下场景改用内置游泳跟随 ----
         // Baritone 1.12.2 的寻路不会主动下潜（okIfWater 只管建造，assumeWalkOnWater 是水面行走），
         // 而且玩家自己潜入水中时它也直接停摆。这两种情况都交给内置跟随：
         // 直接写 motionY 控制上浮下潜，水平移动保持全速（不用 Shift，见 applySwimMotion）。
-        EntityLivingBase nearest = EntityTracker.tracked.isEmpty()
-                ? null : EntityTracker.tracked.get(0);
+        EntityLivingBase nearest = (anchored && AnchorManager.lockedTarget != null)
+                ? AnchorManager.lockedTarget
+                : (EntityTracker.tracked.isEmpty() ? null : EntityTracker.tracked.get(0));
         boolean waterTarget = EntityTracker.isAquatic(nearest);
         // 只有玩家真正下水（或已经贴到水边、马上要下水）才切内置游泳。
         // 旧版用 waterTarget 判断，导致玩家还在岸上就禁用 Baritone 退化成直线跟随，
@@ -99,7 +141,10 @@ public class AutoFollow {
         boolean needSwim = player.isInWater() || nearWaterEdge;
 
         // ---- 优先使用 Baritone（玩家还在岸上时照常用它寻路到水边） ----
-        boolean wantBaritone = BaritoneBridge.isAvailable() && !needSwim;
+        // 锚点模式下还没挑到目标时不要启用 Baritone：它的通配谓词会自己找远处的怪，
+        // 玩家没目标时应当停在锚点等刷新，而不是先跑出去。
+        boolean wantBaritone = BaritoneBridge.isAvailable() && !needSwim
+                && !(anchored && AnchorManager.lockedTarget == null);
         if (wantBaritone) {
             if (!usingBaritone && wasFollowing) {
                 // 从内置游泳切回 Baritone：先撤掉输入注入并复位内置状态
@@ -112,9 +157,17 @@ public class AutoFollow {
             usingBaritone = true;
             swimming = false;
             following = true;
-            // 只在"开始跟随"时调用一次 follow，避免反复重置寻路
-            if (!baritoneStarted) {
-                BaritoneBridge.follow(BaritoneBridge.buildFilter());
+            // 只在“开始跟随”或“锁定目标变化”时调用 follow，避免每 tick 重置寻路
+            EntityLivingBase desiredLock = anchored ? AnchorManager.lockedTarget : null;
+            if (!baritoneStarted || desiredLock != lastFilterTarget) {
+                BaritoneBridge.cancel();
+                baritoneStarted = false;
+                lastFilterTarget = desiredLock;
+                if (desiredLock != null) {
+                    BaritoneBridge.follow(BaritoneBridge.buildLockedFilter(desiredLock));
+                } else {
+                    BaritoneBridge.follow(BaritoneBridge.buildFilter());
+                }
                 baritoneStarted = true;
             }
             wasFollowing = true;
@@ -192,13 +245,15 @@ public class AutoFollow {
                 + MathHelper.clamp(headDiff * headAlpha, -6.0F, 6.0F));
     }
 
-    /** 停止一切跟随：Baritone + 内置输入注入 */
+    /** 停止一切跟随：Baritone follow / Baritone goto + 内置输入注入 */
     private static void stopAll() {
         if (wasFollowing) {
             BaritoneBridge.cancel();
             baritoneStarted = false;
+            lastFilterTarget = null;
             wasFollowing = false;
         }
+        resetAnchorGoto();
         following = false;
         swimming = false;
         freeLookActive = false;
@@ -224,7 +279,8 @@ public class AutoFollow {
             restore(player);
             return;
         }
-        EntityLivingBase target = EntityTracker.tracked.get(0);
+        EntityLivingBase target = (Config.anchorMode && AnchorManager.lockedTarget != null)
+                ? AnchorManager.lockedTarget : EntityTracker.tracked.get(0);
         if (target == null || target.isDead) {
             following = false;
             hasTargetRotation = false;
@@ -254,6 +310,7 @@ public class AutoFollow {
         targetPitch = MathHelper.clamp(targetPitch, -30.0F, 30.0F);
         hasTargetRotation = true;
 
+        followInput.clearDestination();
         followInput.target = target;
         followInput.player = player;
         followInput.stopDistance = (float) Config.followStopDistance;
@@ -296,6 +353,193 @@ public class AutoFollow {
         player.motionY += (desiredVy - player.motionY) * 0.35F;
     }
 
+    /**
+     * 回锚点：优先交给 Baritone goto（A* 寻路，能绕墙、过门、爬梯、搭桥）。
+     * 水下、没装 Baritone、goto 发起失败或中途卡住时，退回内置直线移动。
+     *
+     * 与 follow 的互斥：goto(custom goal) 和 follow 都是 Baritone 的 process，
+     * 同时 active 会互相抢路径，所以切入 goto 前必须先 cancel follow；
+     * 到达后也必须 stopGoTo，否则 custom goal 会压在 follow 上面。
+     */
+    private static void followAnchor(EntityPlayerSP player, Minecraft mc) {
+        double dist = AnchorManager.distanceToAnchor(player);
+
+        // 中途落水：Baritone 的寻路不会主动下潜，继续用它会僵在水面。
+        // 立刻交回内置移动（它会直接改 motionY 上浮/下潜）。
+        if (anchorGotoActive && player.isInWater()) {
+            BaritoneBridge.stopGoTo();
+            anchorGotoActive = false;
+            anchorGotoGaveUp = true;
+            usingBaritone = false;
+            detachFromBaritone(player);
+        }
+
+        // ---- 1. 优先 Baritone goto（水下除外：Baritone 不会主动下潜） ----
+        if (!anchorGotoGaveUp && !player.isInWater() && BaritoneBridge.supportsGoTo()) {
+            if (!anchorGotoActive) {
+                startAnchorGoto(player, dist);
+            }
+            if (anchorGotoActive && tickAnchorGoto(player)) {
+                usingBaritone = true;
+                swimming = false;
+                following = true;
+                wasFollowing = true;
+                return;
+            }
+            // goto 已结束/卡住，继续往下用内置移动收尾
+        }
+
+        // ---- 2. 内置直线移动（无 Baritone / 在水中 / goto 已放弃） ----
+        usingBaritone = false;
+        // 回家途中也可能在水里，交给 applySwimMotionY 上浮下潜
+        swimming = player.isInWater();
+        wasFollowing = true;
+
+        if (player != lastPlayer) {
+            restore(lastPlayer);
+            originalInput = player.movementInput;
+            lastPlayer = player;
+            followInput = null;
+        }
+        if (followInput == null) {
+            followInput = new FollowInput(mc.gameSettings);
+        }
+        if (!(player.movementInput instanceof FollowInput)) {
+            if (originalInput == null) {
+                originalInput = player.movementInput;
+            }
+            player.movementInput = followInput;
+        }
+
+        double dx = AnchorManager.anchorX - player.posX;
+        double dz = AnchorManager.anchorZ - player.posZ;
+        double dy = AnchorManager.anchorY - player.posY;
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+
+        targetYaw = (float) (Math.atan2(dz, dx) * 180.0D / Math.PI) - 90.0F;
+        targetPitch = (float) (-Math.atan2(dy, Math.max(0.5D, horizontal)) * 180.0D / Math.PI);
+        targetPitch = MathHelper.clamp(targetPitch, -30.0F, 30.0F);
+        hasTargetRotation = true;
+
+        followInput.setDestination(AnchorManager.anchorX,
+                AnchorManager.anchorY, AnchorManager.anchorZ);
+        followInput.player = player;
+        followInput.target = null;
+        followInput.stopDistance = (float) Config.anchorReturnDistance;
+        followInput.autoJump = Config.autoJump;
+        following = true;
+
+        applySwimMotionY(player, AnchorManager.anchorY);
+    }
+
+    /** 切到 Baritone goto：先撤掉 follow 和输入注入，再把控制权交出去 */
+    private static void startAnchorGoto(EntityPlayerSP player, double dist) {
+        BaritoneBridge.cancel();
+        baritoneStarted = false;
+        lastFilterTarget = null;
+        restore(player);
+        followInput = null;
+        hasTargetRotation = false;
+        lastRenderNanos = 0L;
+        lastPlayer = player;
+        usingBaritone = false;
+
+        int range = (int) Math.max(1.0D, Math.round(Config.anchorReturnDistance));
+        if (!BaritoneBridge.goTo(AnchorManager.anchorX, AnchorManager.anchorY,
+                AnchorManager.anchorZ, range)) {
+            anchorGotoGaveUp = true;
+            return;
+        }
+        anchorGotoActive = true;
+        anchorGotoTicks = 0;
+        anchorGotoStallTicks = 0;
+        anchorGotoStartDist = dist;
+        anchorGotoLastDist = dist;
+    }
+
+    /** 推进 goto；返回 false 表示已退出 goto（到达失败/卡住/超时），调用方应走内置移动 */
+    private static boolean tickAnchorGoto(EntityPlayerSP player) {
+        anchorGotoTicks++;
+        double dist = AnchorManager.distanceToAnchor(player);
+
+        if (dist < anchorGotoLastDist - 0.5D) {
+            anchorGotoLastDist = dist;
+            anchorGotoStallTicks = 0;
+        } else {
+            anchorGotoStallTicks++;
+        }
+
+        // 卡住：10 秒没有实质靠近（绕远路/挖方块也可能触发，给得比较宽松）
+        boolean stalled = anchorGotoStallTicks > 200;
+        // 超时：15 秒基础 + 每格 0.4 秒，防止无解目标一直“在算路径”
+        int timeout = 20 * 15 + (int) (anchorGotoStartDist * 8.0D);
+        boolean overtime = anchorGotoTicks > timeout;
+        // Baritone 自己结束了：到 GoalNear 范围内 AnchorManager 会先切 FOLLOW，
+        // 能走到这里说明是放弃/无路径。
+        // 前 5 tick 给个宽限：setGoalAndPath 后 process 可能还没被 PathingBehavior 选中，
+        // isActive() 会短暂是 false，直接判失败会退化回每次都用内置移动。
+        boolean finished = anchorGotoTicks > 5 && !BaritoneBridge.isGoingTo();
+
+        if (!stalled && !overtime && !finished) {
+            return true;
+        }
+
+        BaritoneBridge.stopGoTo();
+        anchorGotoActive = false;
+        anchorGotoGaveUp = true;
+        usingBaritone = false;
+        detachFromBaritone(player);
+        return false;
+    }
+
+    /**
+     * 从 Baritone 手里夺回控制权：换回一份干净的原版输入。
+     *
+     * Baritone 寻路时会把 player.movementInput 换成它自己的 override 对象。
+     * 如果直接把这玩意儿存进 originalInput，关闭追踪时 restore 会把它放回去，
+     * 玩家就永久停在原地（旧版 follow→内置 切换踩过同一个坑）。
+     */
+    private static void detachFromBaritone(EntityPlayerSP player) {
+        MovementInputFromOptions clean = new MovementInputFromOptions(
+                Minecraft.getMinecraft().gameSettings);
+        player.movementInput = clean;
+        originalInput = clean;
+        lastPlayer = player;
+        followInput = null;
+        hasTargetRotation = false;
+        lastRenderNanos = 0L;
+    }
+
+    /** 离开回锚状态时清掉 goto，避免 custom goal 压制随后的 follow */
+    private static void resetAnchorGoto() {
+        if (anchorGotoActive) {
+            BaritoneBridge.stopGoTo();
+        }
+        anchorGotoActive = false;
+        anchorGotoGaveUp = false;
+        anchorGotoTicks = 0;
+        anchorGotoStallTicks = 0;
+        anchorGotoLastDist = Double.MAX_VALUE;
+        anchorGotoStartDist = 0.0D;
+    }
+
+    /** 与生物版相同，只是目标高度来自坐标（回锚点用） */
+    private static void applySwimMotionY(EntityPlayerSP player, double destY) {
+        if (!player.isInWater()) {
+            return;
+        }
+        double dy = destY - player.posY;
+        float accel = 0.0F;
+        if (dy > 0.6D) {
+            accel = 0.055F;
+        } else if (dy < -0.6D) {
+            accel = -0.055F;
+        }
+        accel *= MathHelper.clamp((float) Math.abs(dy) / 2.0F, 0.5F, 1.6F);
+        float desiredVy = MathHelper.clamp(accel * 2.2F, -0.14F, 0.14F);
+        player.motionY += (desiredVy - player.motionY) * 0.35F;
+    }
+
     /** 关闭跟随时把玩家原本的输入对象放回去 */
     private static void restore(EntityPlayerSP player) {
         if (player != null && player.movementInput instanceof FollowInput) {
@@ -314,6 +558,11 @@ public class AutoFollow {
     public static class FollowInput extends MovementInputFromOptions {
         private EntityLivingBase target;
         private EntityPlayerSP player;
+        /** 回锚点时走坐标而不是实体（可以复用同一套油门/卡住/疾跑逻辑） */
+        private boolean coordinateMode = false;
+        private double destX;
+        private double destY;
+        private double destZ;
         private float stopDistance = 1.8F;
         private boolean autoJump = true;
         private int stuckTicks;
@@ -334,15 +583,37 @@ public class AutoFollow {
             super(settings);
         }
 
+        public void setDestination(double x, double y, double z) {
+            this.destX = x;
+            this.destY = y;
+            this.destZ = z;
+            this.coordinateMode = true;
+            this.target = null;
+            // 从追怪切到回家时清掉卡住计数，避免带着旧的侧移状态起步
+            this.stuckTicks = 0;
+            this.lastX = 0.0D;
+            this.lastZ = 0.0D;
+        }
+
+        public void clearDestination() {
+            this.coordinateMode = false;
+        }
+
         @Override
         public void updatePlayerMoveState() {
             super.updatePlayerMoveState();
 
-            if (target == null || player == null || target.isDead || player.isDead) {
+            if (player == null || player.isDead) {
                 return;
             }
+            if (!coordinateMode && (target == null || target.isDead)) {
+                return;
+            }
+            double tx = coordinateMode ? destX : target.posX;
+            double ty = coordinateMode ? destY : target.posY;
+            double tz = coordinateMode ? destZ : target.posZ;
 
-            float dist = player.getDistance(target);
+            double dist = player.getDistance(tx, ty, tz);
             if (dist <= stopDistance) {
                 // 接近目标时平滑收油，不要突然从全速切到 0
                 smoothForward += (0.0F - smoothForward) * 0.35F;
@@ -377,11 +648,11 @@ public class AutoFollow {
             // 收油区间收窄到 1.2 格，下限 0.9 —— 关键：MC 要求 moveForward >= 0.8
             // 才会启动/维持疾跑，旧版 0.35/0.55 的下限让疾跑永远无法触发，
             // 全程只能走路，水里自然慢得像蠕动。
-            float throttle = MathHelper.clamp((dist - stopDistance) / 1.2F, 0.9F, 1.0F);
+            float throttle = MathHelper.clamp((float) ((dist - stopDistance) / 1.2F), 0.9F, 1.0F);
 
             // 目标的世界方向（水平面单位向量）
-            double dx = target.posX - player.posX;
-            double dz = target.posZ - player.posZ;
+            double dx = tx - player.posX;
+            double dz = tz - player.posZ;
             double horiz = Math.sqrt(dx * dx + dz * dz);
             double nx = horiz > 1.0E-4D ? dx / horiz : 0.0D;
             double nz = horiz > 1.0E-4D ? dz / horiz : 0.0D;
@@ -447,7 +718,7 @@ public class AutoFollow {
                 }
                 if (autoJump && player.onGround && (player.collidedHorizontally
                         || stuckTicks > 12
-                        || target.posY > player.posY + 0.6D)) {
+                        || ty > player.posY + 0.6D)) {
                     jump = true;
                 }
             }

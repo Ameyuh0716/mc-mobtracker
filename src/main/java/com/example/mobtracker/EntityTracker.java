@@ -60,10 +60,22 @@ public class EntityTracker {
         Set<String> whitelist = buildWhitelist();
         double radiusSq = Config.trackingRadius * Config.trackingRadius;
 
+        // 锚点模式下以刷新点为中心扫怪；否则保持旧行为，以玩家为中心。
+        double centerX = player.posX;
+        double centerY = player.posY;
+        double centerZ = player.posZ;
+        // 维度也要对上：换世界后旧坐标无意义，不能拿它当扫描中心
+        if (Config.anchorMode && AnchorManager.hasAnchor
+                && AnchorManager.anchorDimension == player.dimension) {
+            centerX = AnchorManager.anchorX;
+            centerY = AnchorManager.anchorY;
+            centerZ = AnchorManager.anchorZ;
+        }
+
         List<EntityLivingBase> candidates = new ArrayList<EntityLivingBase>();
         AxisAlignedBB searchBox = new AxisAlignedBB(
-                player.posX - Config.trackingRadius, player.posY - Config.trackingRadius, player.posZ - Config.trackingRadius,
-                player.posX + Config.trackingRadius, player.posY + Config.trackingRadius, player.posZ + Config.trackingRadius);
+                centerX - Config.trackingRadius, centerY - Config.trackingRadius, centerZ - Config.trackingRadius,
+                centerX + Config.trackingRadius, centerY + Config.trackingRadius, centerZ + Config.trackingRadius);
 
         List<Entity> entities = player.world.getEntitiesWithinAABB(Entity.class, searchBox);
 
@@ -98,7 +110,10 @@ public class EntityTracker {
                 continue;
             }
 
-            double distSq = player.getDistanceSq(living);
+            double dx = living.posX - centerX;
+            double dy = living.posY - centerY;
+            double dz = living.posZ - centerZ;
+            double distSq = dx * dx + dy * dy + dz * dz;
             if (distSq > radiusSq) {
                 continue;
             }

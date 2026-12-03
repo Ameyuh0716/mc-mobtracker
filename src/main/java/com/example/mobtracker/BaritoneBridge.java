@@ -1,9 +1,11 @@
 package com.example.mobtracker;
 
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.function.Predicate;
 
@@ -27,6 +29,25 @@ public final class BaritoneBridge {
     private static Method isActiveMethod = null; // isActive()
     private static boolean initialized = false;
     private static boolean available = false;
+
+    /** PathingBehavior 的兜底取消：follow cancel 有时会留下路径/输入覆盖 */
+    private static boolean pathingResolved = false;
+    private static Object pathingBehavior = null;
+    private static Method pathingCancelMethod = null;
+
+    // ---- goto（回锚点用）：ICustomGoalProcess.setGoalAndPath(Goal) ----
+    /** 懒解析：goto 相关类不存在时不影响 follow 可用性 */
+    private static boolean goToResolved = false;
+    private static boolean goToAvailable = false;
+    private static Object customGoalProcess = null;
+    private static Method setGoalAndPathMethod = null; // setGoalAndPath(Goal)
+    private static Method setGoalMethod = null;       // 老版本没有 setGoalAndPath 时用
+    private static Method pathMethod = null;          // 配合 setGoal 的 path()
+    private static Method lostControlMethod = null;   // IBaritoneProcess.onLostControl()
+    private static Constructor<?> goalNearCtorInt = null;  // GoalNear(int,int,int,int)
+    private static Constructor<?> goalNearCtorPos = null;  // GoalNear(BlockPos,int)
+    private static Constructor<?> goalPosCtor = null;      // BlockPos(int,int,int)
+    private static Constructor<?> goalBlockCtor = null;    // GoalBlock(int,int,int) 兜底
 
     /** 尝试连接 Baritone，返回是否可用。只执行一次。 */
     public static boolean init() {
@@ -88,6 +109,39 @@ public final class BaritoneBridge {
         } catch (Throwable t) {
             LOG.warn("[MobTracker] Baritone cancel 调用失败：" + t);
         }
+        // follow process 取消后，PathingBehavior 可能还握着一条路径。
+        // 紧跟着要么发起 goto（回锚点），要么切内置移动，两种都必须先清干净，
+        // 否则残留路径会和新的控制方抢输入。
+        cancelPathing();
+    }
+
+    /**
+     * 反射 IPathingBehavior.cancelEverything()。
+     * 老版本 Baritone 没有该接口/方法时静默跳过，不影响主流程。
+     */
+    private static void cancelPathing() {
+        if (!pathingResolved) {
+            pathingResolved = true;
+            try {
+                Class<?> apiClass = Class.forName("baritone.api.BaritoneAPI");
+                Object provider = apiClass.getMethod("getProvider").invoke(null);
+                Object baritone = provider.getClass().getMethod("getPrimaryBaritone").invoke(provider);
+                pathingBehavior = baritone.getClass().getMethod("getPathingBehavior").invoke(baritone);
+                Class<?> pbInterface = Class.forName("baritone.api.behavior.IPathingBehavior");
+                pathingCancelMethod = pbInterface.getMethod("cancelEverything");
+            } catch (Throwable t) {
+                pathingBehavior = null;
+                pathingCancelMethod = null;
+            }
+        }
+        if (pathingBehavior == null || pathingCancelMethod == null) {
+            return;
+        }
+        try {
+            pathingCancelMethod.invoke(pathingBehavior);
+        } catch (Throwable t) {
+            LOG.warn("[MobTracker] Baritone cancelEverything 调用失败：" + t);
+        }
     }
 
     /** Baritone 的 follow 是否处于激活状态 */
@@ -100,6 +154,155 @@ public final class BaritoneBridge {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    // ---------------- goto：用于“回锚点” ----------------
+
+    /**
+     * 反射解析 goto 所需 API。与 follow 分开解析：
+     * 老版本 Baritone 没有 ICustomGoalProcess / GoalNear 时只影响回锚点，不影响追怪。
+     */
+    private static boolean resolveGoTo() {
+        if (goToResolved) {
+            return goToAvailable;
+        }
+        goToResolved = true;
+
+        try {
+            Class<?> apiClass = Class.forName("baritone.api.BaritoneAPI");
+            Object provider = apiClass.getMethod("getProvider").invoke(null);
+            Object baritone = provider.getClass().getMethod("getPrimaryBaritone").invoke(provider);
+            Object cgp = baritone.getClass().getMethod("getCustomGoalProcess").invoke(baritone);
+
+            Class<?> goalClass = Class.forName("baritone.api.pathing.goals.Goal");
+            Class<?> cgpInterface = Class.forName("baritone.api.process.ICustomGoalProcess");
+            try {
+                setGoalAndPathMethod = cgpInterface.getMethod("setGoalAndPath", goalClass);
+            } catch (Throwable ignored) {
+                // 旧版：setGoal(Goal) + path()
+                setGoalMethod = cgpInterface.getMethod("setGoal", goalClass);
+                pathMethod = cgpInterface.getMethod("path");
+            }
+
+            lostControlMethod = Class.forName("baritone.api.process.IBaritoneProcess")
+                    .getMethod("onLostControl");
+
+            // GoalNear 最贴合“回到刷新点附近即可”，构造签名各版本不同，逐个试
+            try {
+                Class<?> goalNear = Class.forName("baritone.api.pathing.goals.GoalNear");
+                try {
+                    goalNearCtorInt = goalNear.getConstructor(int.class, int.class, int.class, int.class);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    Class<?> blockPos = Class.forName("net.minecraft.util.math.BlockPos");
+                    goalNearCtorPos = goalNear.getConstructor(blockPos, int.class);
+                    goalPosCtor = blockPos.getConstructor(int.class, int.class, int.class);
+                } catch (Throwable ignored) {
+                }
+            } catch (Throwable ignored) {
+                // 没有 GoalNear 就退到 GoalBlock（要求站在方块正中，较严格）
+                Class<?> goalBlock = Class.forName("baritone.api.pathing.goals.GoalBlock");
+                goalBlockCtor = goalBlock.getConstructor(int.class, int.class, int.class);
+            }
+
+            boolean hasSetter = setGoalAndPathMethod != null
+                    || (setGoalMethod != null && pathMethod != null);
+            boolean hasGoal = goalNearCtorInt != null || (goalNearCtorPos != null && goalPosCtor != null)
+                    || goalBlockCtor != null;
+            if (hasSetter && hasGoal) {
+                customGoalProcess = cgp;
+                goToAvailable = true;
+                LOG.info("[MobTracker] 已接入 Baritone goto API，回锚点使用其 A* 寻路");
+            }
+        } catch (Throwable t) {
+            goToAvailable = false;
+            LOG.info("[MobTracker] 未检测到可用的 Baritone goto API，回锚点使用内置直线移动："
+                    + t.getClass().getSimpleName() + " " + t.getMessage());
+        }
+        return goToAvailable;
+    }
+
+    /** 是否支持用 Baritone goto 走回锚点 */
+    public static boolean supportsGoTo() {
+        return supportsGoToInternal();
+    }
+
+    private static boolean supportsGoToInternal() {
+        if (!init()) {
+            return false;
+        }
+        return resolveGoTo();
+    }
+
+    /**
+     * 让 Baritone 走到 (x,y,z) 附近，range 为“多少格内算到达”。
+     * 返回 false 表示没能发起（调用方应退回内置移动）。
+     *
+     * 注意：调用前必须先 cancel 掉 follow，否则两个 process 会互相抢路径。
+     */
+    public static boolean goTo(double x, double y, double z, int range) {
+        if (!supportsGoToInternal()) {
+            return false;
+        }
+        int bx = (int) Math.floor(x);
+        int by = (int) Math.floor(y);
+        int bz = (int) Math.floor(z);
+        int r = Math.max(1, range);
+        try {
+            Object goal = buildGoal(bx, by, bz, r);
+            if (goal == null) {
+                return false;
+            }
+            if (setGoalAndPathMethod != null) {
+                setGoalAndPathMethod.invoke(customGoalProcess, goal);
+            } else {
+                setGoalMethod.invoke(customGoalProcess, goal);
+                pathMethod.invoke(customGoalProcess);
+            }
+            return true;
+        } catch (Throwable t) {
+            LOG.warn("[MobTracker] Baritone goto 调用失败：" + t);
+            return false;
+        }
+    }
+
+    private static Object buildGoal(int x, int y, int z, int range) throws Exception {
+        if (goalNearCtorInt != null) {
+            return goalNearCtorInt.newInstance(x, y, z, range);
+        }
+        if (goalNearCtorPos != null && goalPosCtor != null) {
+            Object pos = goalPosCtor.newInstance(x, y, z);
+            return goalNearCtorPos.newInstance(pos, range);
+        }
+        if (goalBlockCtor != null) {
+            return goalBlockCtor.newInstance(x, y, z);
+        }
+        return null;
+    }
+
+    /** goto 是否仍在进行中（Baritone 到达或放弃都会变回 false） */
+    public static boolean isGoingTo() {
+        if (!goToResolved || !goToAvailable || customGoalProcess == null) {
+            return false;
+        }
+        try {
+            return (Boolean) isActiveMethod.invoke(customGoalProcess);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** 主动结束当前 goto（到达后必须调用，否则 custom goal 会压制随后的 follow） */
+    public static void stopGoTo() {
+        if (!goToResolved || !goToAvailable || customGoalProcess == null) {
+            return;
+        }
+        try {
+            lostControlMethod.invoke(customGoalProcess);
+        } catch (Throwable ignored) {
+        }
+        cancelPathing();
     }
 
     /**
@@ -147,6 +350,19 @@ public final class BaritoneBridge {
             @Override
             public boolean test(Entity entity) {
                 return EntityTracker.matchesConfig(entity);
+            }
+        };
+    }
+
+    /**
+     * 锚点模式专用：只认当前锁定的那一只。
+     * 这样 Baritone 不会在世界里自己换目标，"当前追踪目标被击杀"才可被准确检测。
+     */
+    public static Predicate<Entity> buildLockedFilter(final EntityLivingBase target) {
+        return new Predicate<Entity>() {
+            @Override
+            public boolean test(Entity entity) {
+                return entity == target && EntityTracker.matchesConfig(entity);
             }
         };
     }

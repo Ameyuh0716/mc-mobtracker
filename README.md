@@ -1,5 +1,7 @@
 # Mob Tracker（怪物追踪）
 
+[English](README_EN.md) | 中文
+
 Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追踪框 + 连线 + HUD 信息，
 并能直接接管客户端自带的 Baritone 自动寻路去追怪。
 
@@ -10,11 +12,11 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 
 **纯客户端实现，不发送任何聊天指令，服务器不需要安装。**
 
-> **当前版本：`1.0.6` 正式版**。新增拼音模糊搜索，并修复水下追踪速度与中文名显示，详见下方更新日志。升级前建议备份 `config/mobtracker.json`。
+> **当前版本：`1.1.0` 正式版**。新增锚点模式：击杀目标后自动走回刷新点再继续追怪，回锚优先使用 Baritone goto 寻路。详见下方更新日志。升级前建议备份 `config/mobtracker.cfg`。
 
 | 项目 | 说明 |
 |---|---|
-| 版本 | 1.0.6 |
+| 版本 | 1.1.0 |
 | 游戏版本 | 1.12.2 |
 | 加载器 | Forge 14.23.5.2854 / 2860 |
 | 侧 | 仅客户端（Client-only） |
@@ -48,6 +50,7 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 - **智能白名单**：注册名、`modid:name`、中文显示名、类名都能匹配，不区分大小写
 - **自动跟随**：有 Baritone 就用它的 A\* 寻路（自动绕障、跨台阶、后台继续追）；水下目标自动切内置游泳跟随（会下潜）；没有 Baritone 则降级为内置简易跟随
 - **粘性跟随**：打开聊天框、窗口失焦、目标短暂跑出扫描半径都不会中断寻路；只有按 `G` 关闭或玩家死亡才停止
+- **锚点模式**（默认开）：开启追踪时把当前位置记为「刷新点」，锁定并追杀**锚点半径内**的目标；目标被击杀 / 消失后用 Baritone goto 走回锚点（绕墙过门，落水或寻路失败时退回内置直线），到达后重新选怪继续追。已锁定的目标跑出半径仍会继续追到死，避免边界怪反复脱战。原来的「以玩家为中心的追踪半径」已由它取代
 - **可视化生物选择器**：网格列出所有已注册生物（刷怪蛋图标），点击即选、搜索框过滤、悬停看名字，不用再手敲白名单
 - **配置 GUI**：游戏内按 `O` 直接调参数，改动实时预览；「保存并关闭」写入、「取消」整体回滚
 
@@ -57,21 +60,23 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 
 | 按键 | 功能 | 语言文件键 |
 |---|---|---|
-| `G` | 开 / 关追踪 | `key.mobtracker.toggle` |
+| `G` | 开 / 关追踪（第一次开启时自动设锚点） | `key.mobtracker.toggle` |
 | `O` | 打开配置 GUI | `key.mobtracker.config` |
+| `H` | 把当前位置设为锚点（换刷新点时用，也可在配置 GUI 里点按钮） | `key.mobtracker.anchor` |
+| `J` | 立即回锚点（追丢了手动撤回） | `key.mobtracker.recall` |
 
-两个按键都注册在「选项 → 控制 → 怪物追踪」分类下，可以改成任意键位。
-默认选 `G` 是因为它离 WASD 近、单手好按。
+四个按键都注册在「选项 → 控制 → 怪物追踪」分类下，可以改成任意键位。
+默认选 `G` 是因为它离 WASD 近、单手好按；`H` / `J` 只在追踪开启时生效。
 
 ---
 
 ## 安装
 
 1. 确认客户端是 **Forge 1.12.2**（14.23.5.2854 或 2860 均可）
-2. 把 `mobtracker-1.0.6.jar` 放进 `.minecraft/mods`
+2. 把 `mobtracker-1.1.0.jar` 放进 `.minecraft/mods`
 3. 启动游戏，进入世界后按 `G` 开始追踪，按 `O` 打开配置
 
-> 仓库根目录的 `mobtracker-1.0.6.jar` 就是可直接安装的成品（Releases 里也有）；也可以按
+> 仓库根目录的 `mobtracker-1.1.0.jar` 就是可直接安装的成品（Releases 里也有）；也可以按
 > [从源码构建](#从源码构建) 自己编译。
 
 ---
@@ -89,7 +94,7 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 
 | 设置 | 默认值 | 可选范围 | 说明 |
 |---|---|---|---|
-| 追踪半径 | `16` 格 | 1 ~ 128 格 | GUI 里拖动滑条，最左端为 1 格 |
+| 锚点半径 | `16` 格 | 1 ~ 128 格 | GUI 里拖动滑条，最左端为 1 格；以锚点为中心搜怪，圈外的怪不会被选中。锚点模式关掉时退化为以玩家为中心 |
 | 怪物类型 | 全部生物 | 全部 / 敌对 / 中立·被动 / 自定义白名单 | 点按钮循环切换 |
 | 自定义白名单 | `cow,zombie,skeleton,creeper` | 逗号分隔 | 仅「自定义白名单」模式生效 |
 | 选择生物▸ | — | 按钮 | 打开可视化生物选择器，见下节 |
@@ -101,6 +106,8 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 | 停距 | `1.8` 格 | 1.0 / 1.2 / 1.5 / 1.8 / 2.0 / 2.5 / 3.0 / 4.0 | 仅内置跟随使用；Baritone 模式用 `followRadius` |
 | 自动跟随 | 开 | 开 / 关 | 关掉后只画框，不移动 |
 | 自动跳跃 | 开 | 开 / 关 | 仅内置跟随使用；Baritone 模式由它自己处理跳跃 |
+| 锚点模式 | 开 | 开 / 关 | 击杀目标后自动回刷新点，再继续追怪 |
+| 以当前位置为锚点 | — | 按钮 | 在 GUI 里把玩家当前位置设为锚点（等同 `H`） |
 
 **仅能在配置文件里改的项**
 
@@ -109,6 +116,7 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 | `followRotationSpeed` | `12.0` | 内置跟随每 tick 最大转向角度（度）。调小转身更平滑，调大更贴目标 |
 | `boxColor` | `0x00FFFF` | 追踪框颜色，任意 `0xRRGGBB`（GUI 只能选 6 种预设） |
 | `mobCategory` | `0` | `0`=全部 `1`=敌对 `2`=中立/被动 `3`=自定义白名单 |
+| `anchorReturnDistance` | `2.5` | 回到锚点多少格算「到家」，到达后自动继续追怪 |
 
 ### 白名单写法
 
@@ -203,10 +211,17 @@ general {
 - 用**接口方法签名**查找，避免整合包里实现类被混淆导致 `getMethod` 失败
 - 支持全局 `Predicate` 版本，直接复用本 Mod 的类型 / 白名单筛选，**完全不解析实体名**，
   因此绕开了 `follow entity` 会踩到的 `NoSuchFieldError: field_191308_b`
-- 只在「开始跟随」的那一 tick 调用一次 `follow`，之后不再重复调用，避免反复重置寻路状态
+- 只在「开始跟随」或「锁定目标变化」时调用 `follow`，同一目标不会每 tick 重置寻路
+- 锚点模式下谓词锁定到当前目标（`entity == lockedTarget`），Baritone 不会自己换怪
 - 真实寻路完全交给 Baritone：A\* 路径、避障、跳跃、跨台阶、后台寻路都是它自带的
 
 停止距离由 Baritone 的 `followRadius` 设置决定（默认 2 格），GUI 里的「停距」对它无效。
+
+同一条反射链还接了**回锚点用的 goto**：`getCustomGoalProcess()` → `ICustomGoalProcess` 上的
+`setGoalAndPath(Goal)`（旧版没有时退化为 `setGoal` + `path`），goal 用
+`GoalNear(x, y, z, range)`，range 取 `anchorReturnDistance`。goto 与 follow 都是
+Baritone 的 process，二者互斥，所以切入 goto 前先 `cancel()` follow，到达后再
+`onLostControl()` 把 custom goal 清掉，避免它压在 follow 上面。
 
 ### 2. 内置游泳跟随（水下目标）
 
@@ -230,6 +245,36 @@ Baritone 1.12.2 的寻路不会主动下潜：`okIfWater` 只影响建造时的�
 - `collidedHorizontally`、长期卡住、或目标高出 0.6 格以上时自动跳跃（受「自动跳跃」开关控制）
 - 关闭追踪时把玩家原本的 `MovementInput` 原样放回
 
+### 4. 锚点模式：击杀后回刷新点
+
+[`AnchorManager.java`](src/main/java/com/example/mobtracker/AnchorManager.java) 维护
+`IDLE → FOLLOW → RETURNING → FOLLOW` 三态：
+
+1. 第一次按 `G` 开启追踪（或按 `H`、GUI 里点「以当前位置为锚点」）时，
+   记录玩家当前坐标为刷新点。
+2. `EntityTracker` 改为**以锚点为中心**按锚点半径扫怪（关闭锚点模式时仍以玩家为中心）。
+   `FOLLOW` 时从 HUD 同一份 `tracked` 列表里挑最近的可匹配目标并**锁定**；
+   Baritone 谓词只认这一只，所以左上角显示的和实际追的是同一只。
+3. 每 tick 检查锁定目标：`isDead`、被服务端移除（不在 `loadedEntityList` 中）、
+   或切换了世界，都视为「已击杀 / 消失」→ 进入 `RETURNING`。
+4. `RETURNING` 时先取消 Baritone 的 follow，再用 `ICustomGoalProcess.setGoalAndPath(GoalNear)`
+   发起一次 goto，交给 Baritone 的 A* 走回锚点——能绕墙、过门、上下梯子、跨沟。
+   水下不交给 Baritone（它不会主动下潜），直接用内置 `FollowInput` 上浮下潜。
+5. `GoalNear` 的到达半径取 `anchorReturnDistance`（默认 2.5 格，至少 1 格）；
+   进入范围后 `AnchorManager` 切回 `FOLLOW`，同时 `stopGoTo()` 清掉 custom goal，
+   避免它压在 follow 上面导致「到家了却不追怪」。
+6. goto 失败兜底：Baritone 放弃寻路、连续 10 秒没靠近、超时（15 秒 + 每格 0.4 秒）、
+   中途落水，都会立刻 `stopGoTo()` 并退回内置直线移动把最后一段走完；
+   本次回锚不再重试 goto，避免在卡点上来回抖动。
+
+锚点半径只决定「以锚点为中心搜哪些怪」：还没锁定的怪在圈外就不会被选中；
+但**已经锁定的目标跑出圈仍会继续追**，直到击杀或从世界消失才回家——
+否则怪站在圈边时会出现「追到边界→回家→再追」的死循环。
+按 `J` 可随时手动撤回；再次按 `H` 或在 GUI 点按钮，会在当前位置重设锚点并立即恢复追怪。
+切换维度后旧锚点坐标失效，插件会自动丢弃，需要重新设一次。
+
+关闭锚点模式后行为与旧版完全一致：`tracked` 只管 HUD / 框，Baritone 用通配谓词自由追怪。
+
 ### 粘性跟随
 
 `wantFollow` 只取决于三个条件：`G` 开关打开、`autoFollow` 为开、玩家存活。
@@ -239,7 +284,7 @@ Baritone 1.12.2 的寻路不会主动下潜：`okIfWater` 只影响建造时的�
 |---|---|
 | 是否打开了 GUI / 聊天框 | Baritone 本就支持后台寻路，开背包继续追 |
 | 窗口焦点是否在游戏上 | 同上 |
-| `EntityTracker.tracked` 是否为空 | 小半径下目标会短暂脱离扫描范围，但 Baritone 的谓词会自己在世界里找目标 |
+| `EntityTracker.tracked` 是否为空 | 小半径下目标会短暂脱离扫描范围，但 Baritone 的谓词会自己在世界里找目标（锚点模式下改用锁定目标，没有目标时就停在锚点等刷新） |
 
 所以只有按 `G` 关闭追踪或玩家死亡，才会真正调用 `cancel()` 并恢复手动控制。
 
@@ -247,17 +292,22 @@ Baritone 1.12.2 的寻路不会主动下潜：`okIfWater` 只影响建造时的�
 
 ## HUD 状态说明
 
-左上角第一行形如 `[追踪中] 3 个目标 · 半径 16 格 · Baritone寻路中`：
+左上角第一行形如 `[追踪中] 3 个目标 · 锚点半径 16 格 · Baritone寻路中 · 锚点 7.3格`
+（关闭锚点模式时显示「半径」）：
 
 | 状态文字 | 含义 |
 |---|---|
 | `Baritone寻路中`（绿） | 已接入 Baritone，由它的 A\* 寻路追击（陆地目标） |
+| `Baritone回锚中`（绿） | 回锚点也交给 Baritone goto，能绕障走回刷新点 |
+| `直线回锚中`（绿） | Baritone goto 不可用/放弃/落水，改用内置直线移动回锚 |
 | `水下游泳跟随`（绿） | 玩家或目标在水里，已切内置跟随并自动下潜 |
 | `简易跟随中`（绿） | 未检测到 Baritone，使用内置直线跟随 |
 | `仅显示`（红） | 关闭了自动跟随，只画框和连线 |
+| `[回锚点中: 目标已击杀]`（黄） | 目标已结束，正在自动走回刷新点 |
+| `锚点 7.3格`（金） | 当前位置离锚点的距离（锚点模式开启时显示） |
 
-HUD 关闭后只显示 `[追踪中] [Baritone寻路] / [水下游泳跟随] / [简易跟随] / [仅显示]` 这一行。
-目标列表最多列出最近 8 个，格式为 `名字 距离m HP 当前/最大`。
+HUD 关闭后只显示 `[追踪中] [Baritone寻路] / [Baritone回锚] / [直线回锚] / [水下游泳跟随] / [简易跟随] / [仅显示]` 这一行。
+目标列表最多列出最近 8 个，格式为 `名字 距离m HP 当前/最大`；锚点模式下当前锁定的那只前面会有绿色 `[锁]`。
 
 ---
 
@@ -273,7 +323,7 @@ HUD 关闭后只显示 `[追踪中] [Baritone寻路] / [水下游泳跟随] / [�
 gradlew.bat build
 ```
 
-产物：`build/libs/mobtracker-1.0.6.jar`
+产物：`build/libs/mobtracker-1.1.0.jar`
 
 > 首次构建会下载 Gradle 发行版、Forge 与 MCP 映射，需要联网并等待数分钟。
 > 建议设置 `JAVA_HOME` 指向 JDK 8，更高版本的 JDK 无法编译 1.12.2 的 ForgeGradle 项目。
@@ -295,7 +345,8 @@ src/main/java/com/example/mobtracker/
 ├── Config.java            # config/mobtracker.cfg 读写
 ├── EntityTracker.java     # 每 4 tick 扫描、过滤、排序目标
 ├── AutoFollow.java        # 跟随调度 + 内置 FollowInput
-├── BaritoneBridge.java    # 反射接入 Baritone follow API
+├── AnchorManager.java     # 锚点模式状态机（击杀后回刷新点）
+├── BaritoneBridge.java    # 反射接入 Baritone follow / goto API
 ├── RenderHandler.java     # 3D 线框 / 连线 / HUD 渲染
 ├── GuiConfigScreen.java   # 游戏内配置界面（实时预览 + 保存 / 取消）
 ├── GuiMobSelector.java    # 可视化生物选择器（刷怪蛋网格）
@@ -305,6 +356,20 @@ src/main/java/com/example/mobtracker/
 ---
 
 ## 更新日志
+
+### v1.1.0（正式版）
+
+**锚点模式**
+- 新增锚点模式（默认开）：开启追踪时把当前位置记为「刷新点」，锁定并追杀锚点半径内的目标；目标被击杀 / 消失后自动回锚，到达后重新选怪继续追
+- 配置 GUI 用「锚点半径」取代原来的「追踪半径」：以锚点为中心搜怪，新增锚点模式开关与「以当前位置为锚点」按钮
+- 新增按键 `H`（设锚点）与 `J`（立即回锚）
+- 回锚优先用 Baritone 的 `goto`（`GoalNear`，能绕墙过门上下楼）；中途落水、goto 放弃 / 卡住 / 超时则退回内置直线移动
+- 切换维度自动丢弃旧锚点，避免拿着主世界坐标在下界 / 末地乱走
+
+**一致性修复**
+- Baritone 谓词锁定到当前目标，左上角显示的和实际追击的不再是两只
+- 取消 follow / goto 后清理残留路径与输入覆盖，避免 Baritone 与内置控制抢输入
+- 打开 GUI / 聊天框时按键不再误触改锚点
 
 ### v1.0.6（正式版）
 
@@ -375,6 +440,12 @@ src/main/java/com/example/mobtracker/
 确认已进入世界（不是主菜单 / 服务器选择界面），并检查「选项 → 控制」里
 「怪物追踪」分类下的键位是否和其它 Mod 冲突。聊天框打开时按键会被输入框吃掉。
 
+**Q：回锚点显示「直线回锚中」，为什么不用 Baritone？**
+三种情况会退回内置直线：客户端没有 Baritone / `ICustomGoalProcess` 反射失败；回锚途中落水
+（Baritone 不会主动下潜）；goto 被判定卡住或超时（连续 10 秒没靠近，或超过 15 秒 + 每格 0.4 秒）。
+前两种在 `logs/latest.log` 的 `[MobTracker-Baritone]` 里会有原因，第三种是保护机制，
+本次回锚不会反复重试 goto，避免在卡点上来回抖动。
+
 **Q：HUD 显示「简易跟随中」，但客户端明明有 Baritone？**
 说明 `baritone.api.BaritoneAPI` 反射失败（版本差异或 API 被裁掉），此时
 `logs/latest.log` 里会有 `[MobTracker-Baritone]` 开头的一行原因。内置跟随只能在平地直线追，
@@ -410,28 +481,13 @@ src/main/java/com/example/mobtracker/
 - 部分服务器把「高亮其他生物」或「自动移动」视为作弊 / 反作弊重点检测对象，
   进服前请先阅读服务器规则，后果自负
 - 追踪框用的是实体原版包围盒；模组生物如果包围盒异常，看起来可能会偏大或偏小
-- 追踪半径按以玩家为中心的立方体计算（X/Y/Z 各 ±半径），不是球体
+- 扫描范围按立方体计算（X/Y/Z 各 ±半径），不是球体；锚点模式开启时以锚点为中心，关闭时以玩家为中心
 - 只追踪 `EntityLivingBase`，**主动跳过其他玩家**，因此不会高亮 PVP 目标
 - 与 OptiFine、Shaders 共存未做专门适配；线框使用 `RenderWorldLastEvent` + 关闭深度测试绘制，
   光影包下可能出现线条被覆盖或颜色偏差
 
 ---
 
-## English Summary
+## English Documentation
 
-A client-side Minecraft 1.12.2 Forge mod that scans nearby mobs, draws 3D highlight boxes,
-lines and a HUD, and hands the nearest matching mob to the client's built-in **Baritone**
-A\* pathfinder via `IFollowProcess.follow(Predicate<Entity>)` — no chat commands, no entity-name
-lookup, so it avoids the `NoSuchFieldError: field_191308_b` crash of `follow entity`.
-Without Baritone it falls back to a simple built-in follow.
-
-- **Keys**: `G` toggle tracking, `O` open config GUI (rebindable under Controls)
-- **Install**: drop `mobtracker-1.0.6.jar` into `.minecraft/mods` (Forge 1.12.2)
-- **Config**: in-game GUI or `config/mobtracker.cfg` — radius 1–128, mob category,
-  custom whitelist, box/line/HUD toggles, box color, max targets, stop distance,
-  auto-follow and auto-jump. The GUI previews changes live: **Save** persists,
-  **Cancel** (or `ESC`) rolls everything back
-- **Visual mob picker**: the `选择生物▸` button opens a spawn-egg grid of every registered
-  mob with click-to-select, search and tooltips, writing straight into the whitelist
-- **Client-only**, no server installation required; check your server rules before using
-  auto-follow or entity highlighting
+Full English documentation: **[README_EN.md](README_EN.md)**

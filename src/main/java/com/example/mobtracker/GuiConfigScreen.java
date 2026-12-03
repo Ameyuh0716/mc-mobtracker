@@ -22,7 +22,7 @@ public class GuiConfigScreen extends GuiScreen {
     /** 正在打开子界面（生物选择器）时不要落盘，否则「取消」会失效 */
     private boolean suppressSaveOnClose;
 
-    private GuiSlider radiusSlider;
+    private GuiSlider anchorRadiusSlider;
     private GuiButton categoryBtn;
     private GuiTextField whitelistField;
     private GuiButton pickerBtn; // 打开可视化生物选择器
@@ -36,6 +36,8 @@ public class GuiConfigScreen extends GuiScreen {
     private GuiButton autoFollowBtn;
     private GuiButton autoJumpBtn;
     private GuiButton freeLookBtn;
+    private GuiButton anchorBtn;
+    private GuiButton setAnchorBtn;
     private GuiButton saveBtn;
     private GuiButton cancelBtn;
 
@@ -61,9 +63,9 @@ public class GuiConfigScreen extends GuiScreen {
         int cx = this.width / 2;
         int y = 40;
 
-        radiusSlider = new GuiSlider(0, cx - 150, y, 300, 20,
-                "追踪半径: ", " 格", 1.0D, 128.0D, Config.trackingRadius, false, true);
-        this.buttonList.add(radiusSlider);
+        anchorRadiusSlider = new GuiSlider(0, cx - 150, y, 300, 20,
+                "锚点半径: ", " 格", 1.0D, 128.0D, Config.trackingRadius, false, true);
+        this.buttonList.add(anchorRadiusSlider);
         y += 24;
 
         categoryBtn = new GuiButton(1, cx - 150, y, 300, 20,
@@ -116,6 +118,13 @@ public class GuiConfigScreen extends GuiScreen {
         freeLookBtn = new GuiButton(14, cx - 150, y, 300, 20,
                 "跟随视角: " + freeLookName());
         this.buttonList.add(freeLookBtn);
+        y += 24;
+
+        anchorBtn = new GuiButton(15, cx - 150, y, 145, 20,
+                "锚点模式: " + onOff(Config.anchorMode));
+        setAnchorBtn = new GuiButton(16, cx + 5, y, 145, 20, "以当前位置为锚点");
+        this.buttonList.add(anchorBtn);
+        this.buttonList.add(setAnchorBtn);
         y += 30;
 
         saveBtn = new GuiButton(8, cx - 150, y, 145, 20, "保存并关闭");
@@ -167,6 +176,28 @@ public class GuiConfigScreen extends GuiScreen {
                 Config.followFreeLook = (Config.followFreeLook + 1) % 3;
                 freeLookBtn.displayString = "跟随视角: " + freeLookName();
                 break;
+            case 15:
+                Config.anchorMode = !Config.anchorMode;
+                if (!Config.anchorMode) {
+                    AnchorManager.clearAnchor();
+                } else if (this.mc.player != null && !AnchorManager.hasAnchor) {
+                    AnchorManager.setAnchor(this.mc.player);
+                }
+                anchorBtn.displayString = "锚点模式: " + onOff(Config.anchorMode);
+                break;
+            case 16:
+                if (this.mc.player == null) {
+                    setAnchorBtn.displayString = "玩家未就绪";
+                    break;
+                }
+                // 先把滑条值同步进来，再以玩家当前位置设锚点；
+                // 点这个按钮本身就表示要用锚点模式，顺手打开开关
+                applyWidgetValues();
+                Config.anchorMode = true;
+                anchorBtn.displayString = "锚点模式: 开";
+                AnchorManager.setAnchor(this.mc.player);
+                setAnchorBtn.displayString = "锚点已设置";
+                break;
             case 13:
                 // 打开可视化选择器前先把手输内容与滑条值写回，避免返回时被 initGui 冲掉
                 applyWidgetValues();
@@ -201,7 +232,7 @@ public class GuiConfigScreen extends GuiScreen {
 
     /** 把输入框 / 滑条的当前值同步到 Config（此时还没落盘） */
     private void applyWidgetValues() {
-        Config.trackingRadius = Math.max(1.0D, Math.round(radiusSlider.getValue()));
+        Config.trackingRadius = Math.max(1.0D, Math.round(anchorRadiusSlider.getValue()));
         Config.customWhitelist = whitelistField.getText().trim();
     }
 
@@ -228,7 +259,7 @@ public class GuiConfigScreen extends GuiScreen {
         this.drawDefaultBackground();
         this.drawCenteredString(this.fontRenderer, "怪物追踪 配置", this.width / 2, 16, 0xFFFFFF);
         this.drawCenteredString(this.fontRenderer,
-                "按键: G = 开关追踪, O = 打开本界面（可在 选项→控制 中修改）",
+                "按键: G = 开关追踪, O = 配置, H = 设锚点, J = 回锚点（可改键）",
                 this.width / 2, 28, 0xAAAAAA);
         this.fontRenderer.drawStringWithShadow(
                 "白名单(逗号分隔, 注册名/中文名均可, 不区分大小写):",
@@ -305,6 +336,7 @@ public class GuiConfigScreen extends GuiScreen {
         private final boolean autoJump = Config.autoJump;
         private final double followRotationSpeed = Config.followRotationSpeed;
         private final int followFreeLook = Config.followFreeLook;
+        private final boolean anchorMode = Config.anchorMode;
 
         private void restore() {
             Config.trackingRadius = trackingRadius;
@@ -320,6 +352,7 @@ public class GuiConfigScreen extends GuiScreen {
             Config.autoJump = autoJump;
             Config.followRotationSpeed = followRotationSpeed;
             Config.followFreeLook = followFreeLook;
+            Config.anchorMode = anchorMode;
         }
     }
 }
