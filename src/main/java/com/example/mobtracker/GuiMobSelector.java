@@ -58,6 +58,8 @@ public class GuiMobSelector extends GuiScreen {
 
     private int scrollRow = 0;
     private int hoverIndex = -1;
+    /** 悬停提示复用同一个列表，避免鼠标停在格子上时每帧新建 */
+    private final List<String> hoverTip = new ArrayList<String>();
 
     public GuiMobSelector(GuiScreen parent) {
         this.parent = parent;
@@ -65,6 +67,8 @@ public class GuiMobSelector extends GuiScreen {
 
     @Override
     public void initGui() {
+        // 窗口 resize 时 initGui 会被重调且按钮列表不会自动清空
+        this.buttonList.clear();
         buildEntityList();
 
         // 从当前白名单预填选中项：能映射到注册名的标记为选中，
@@ -245,19 +249,31 @@ public class GuiMobSelector extends GuiScreen {
         if (hoverIndex >= 0 && hoverIndex < filtered.size()) {
             String id = filtered.get(hoverIndex);
             boolean sel = selected.contains(normalizeStoredKey(id));
-            List<String> tip = new ArrayList<String>();
-            tip.add(TextFormatting.YELLOW + MobNames.localized(id));
-            tip.add(TextFormatting.GRAY + id);
-            tip.add(sel ? TextFormatting.GREEN + "已选中 · 点击取消"
+            hoverTip.clear();
+            hoverTip.add(TextFormatting.YELLOW + MobNames.localized(id));
+            hoverTip.add(TextFormatting.GRAY + id);
+            hoverTip.add(sel ? TextFormatting.GREEN + "已选中 · 点击取消"
                         : TextFormatting.AQUA + "点击选中此生物");
-            this.drawHoveringText(tip, mouseX, mouseY);
+            this.drawHoveringText(hoverTip, mouseX, mouseY);
         }
 
         super.drawScreen(mouseX, mouseY, partialTicks);
     }
 
+    // drawScreen 每帧会为可见的每个格子造一个 ItemStack，打开久了会持续吃内存；
+    // 刷怪蛋只是渲染用，按 id 缓存即可，附魔/非附魔两种状态分开。
+    private static final java.util.Map<String, ItemStack> EGG_CACHE =
+            new java.util.HashMap<String, ItemStack>();
+    private static final java.util.Map<String, ItemStack> EGG_ENCHANTED_CACHE =
+            new java.util.HashMap<String, ItemStack>();
+
     /** 造一个刷怪蛋 ItemStack，id 决定颜色和贴图；选中时加附魔触发光效 */
     private static ItemStack makeEgg(String entityId, boolean enchanted) {
+        java.util.Map<String, ItemStack> cache = enchanted ? EGG_ENCHANTED_CACHE : EGG_CACHE;
+        ItemStack cached = cache.get(entityId);
+        if (cached != null) {
+            return cached;
+        }
         ItemStack egg = new ItemStack(Items.SPAWN_EGG);
         try {
             net.minecraft.item.ItemMonsterPlacer.applyEntityIdToItemStack(
@@ -268,6 +284,7 @@ public class GuiMobSelector extends GuiScreen {
         if (enchanted) {
             egg.addEnchantment(Enchantments.PROTECTION, 1);
         }
+        cache.put(entityId, egg);
         return egg;
     }
 

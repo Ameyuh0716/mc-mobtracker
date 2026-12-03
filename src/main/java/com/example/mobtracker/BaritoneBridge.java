@@ -49,6 +49,11 @@ public final class BaritoneBridge {
     private static Constructor<?> goalPosCtor = null;      // BlockPos(int,int,int)
     private static Constructor<?> goalBlockCtor = null;    // GoalBlock(int,int,int) 兜底
 
+    // freelook 每 tick 都要读，反射结果只解析一次；Setting 对象是单例，value 字段每次读取即可
+    private static boolean freelookResolved = false;
+    private static Object freelookSetting = null;
+    private static java.lang.reflect.Field freelookValueField = null;
+
     /** 尝试连接 Baritone，返回是否可用。只执行一次。 */
     public static boolean init() {
         if (initialized) {
@@ -319,25 +324,38 @@ public final class BaritoneBridge {
         if (!init()) {
             return false;
         }
-        try {
-            Class<?> apiClass = Class.forName("baritone.api.BaritoneAPI");
-            Object settings = apiClass.getMethod("getSettings").invoke(null);
-            if (settings == null) {
-                return false;
-            }
-            Object setting = null;
+        // 旧实现每 tick 都走 Class.forName + getMethod + getField + invoke，
+        // 20Hz 下持续产生反射元数据数组，是长期运行后掉帧的一个稳定来源。
+        if (!freelookResolved) {
+            freelookResolved = true;
             try {
-                setting = settings.getClass().getField("freelook").get(settings);
-            } catch (NoSuchFieldException e1) {
-                try {
-                    setting = settings.getClass().getField("freeLook").get(settings);
-                } catch (NoSuchFieldException ignored) {
+                Class<?> apiClass = Class.forName("baritone.api.BaritoneAPI");
+                Object settings = apiClass.getMethod("getSettings").invoke(null);
+                if (settings != null) {
+                    Object setting = null;
+                    try {
+                        setting = settings.getClass().getField("freelook").get(settings);
+                    } catch (NoSuchFieldException e1) {
+                        try {
+                            setting = settings.getClass().getField("freeLook").get(settings);
+                        } catch (NoSuchFieldException ignored) {
+                        }
+                    }
+                    if (setting != null) {
+                        freelookSetting = setting;
+                        freelookValueField = setting.getClass().getField("value");
+                    }
                 }
+            } catch (Throwable ignored) {
+                freelookSetting = null;
+                freelookValueField = null;
             }
-            if (setting == null) {
-                return false;
-            }
-            Object value = setting.getClass().getField("value").get(setting);
+        }
+        if (freelookSetting == null || freelookValueField == null) {
+            return false;
+        }
+        try {
+            Object value = freelookValueField.get(freelookSetting);
             return value instanceof Boolean && (Boolean) value;
         } catch (Throwable t) {
             return false;

@@ -67,7 +67,7 @@ public class RenderHandler {
                 double tx = target.lastTickPosX + (target.posX - target.lastTickPosX) * partialTicks;
                 double ty = target.lastTickPosY + (target.posY - target.lastTickPosY) * partialTicks + target.height * 0.5D;
                 double tz = target.lastTickPosZ + (target.posZ - target.lastTickPosZ) * partialTicks;
-                addVertex(buffer, px - px, py - py + player.eyeHeight, pz - pz, 0.25F, 0.85F, 0.85F, 0.35F);
+                addVertex(buffer, 0.0D, player.eyeHeight, 0.0D, 0.25F, 0.85F, 0.85F, 0.35F);
                 addVertex(buffer, tx - px, ty - py, tz - pz, r, g, b, 0.75F);
             }
             tessellator.draw();
@@ -83,10 +83,10 @@ public class RenderHandler {
                 double tx = target.lastTickPosX + (target.posX - target.lastTickPosX) * partialTicks;
                 double ty = target.lastTickPosY + (target.posY - target.lastTickPosY) * partialTicks;
                 double tz = target.lastTickPosZ + (target.posZ - target.lastTickPosZ) * partialTicks;
-                AxisAlignedBB bb = target.getEntityBoundingBox()
-                        .offset(tx - target.posX, ty - target.posY, tz - target.posZ)
-                        .offset(-px, -py, -pz);
-                drawBox(buffer, bb, r, g, b, 0.9F);
+                // 直接把插值偏移传进去，避免每个目标每帧创建两个 AxisAlignedBB
+                drawBox(buffer, target.getEntityBoundingBox(),
+                        tx - target.posX - px, ty - target.posY - py, tz - target.posZ - pz,
+                        r, g, b, 0.9F);
             }
             tessellator.draw();
         }
@@ -126,7 +126,7 @@ public class RenderHandler {
             if (Config.anchorMode && AnchorManager.hasAnchor
                     && AnchorManager.anchorDimension == mc.player.dimension) {
                 header += TextFormatting.GOLD + " · 锚点 "
-                        + String.format("%.1f", AnchorManager.distanceToAnchor(mc.player)) + "格";
+                        + fmt1(AnchorManager.distanceToAnchor(mc.player)) + "格";
                 if (AnchorManager.isReturning()) {
                     header += TextFormatting.YELLOW + " [回锚点中: "
                             + AnchorManager.returnReason + "]";
@@ -141,11 +141,11 @@ public class RenderHandler {
                     continue;
                 }
                 double dist = mc.player.getDistance(target);
-                String hp = String.format("%.0f/%.0f", target.getHealth(), target.getMaxHealth());
+                String hp = Math.round(target.getHealth()) + "/" + Math.round(target.getMaxHealth());
                 String mark = (Config.anchorMode && AnchorManager.lockedTarget == target)
                         ? TextFormatting.GREEN + "[锁] " : "";
                 String line = mark + TextFormatting.WHITE + EntityTracker.displayName(target)
-                        + TextFormatting.GRAY + "  " + String.format("%.1f", dist) + "m  HP " + hp;
+                        + TextFormatting.GRAY + "  " + fmt1(dist) + "m  HP " + hp;
                 mc.fontRenderer.drawStringWithShadow(line, 8, y, 0xFFFFFF);
                 y += 11;
                 shown++;
@@ -186,16 +186,25 @@ public class RenderHandler {
         }
     }
 
+    /**
+     * 1 位小数格式化。HUD 每帧要格式化多次，String.format 每次都要解析格式串，
+     * 在高帧率下是稳定的分配来源；这里直接算。
+     */
+    private static String fmt1(double v) {
+        return String.valueOf(Math.round(v * 10.0D) / 10.0D);
+    }
+
     private static void addVertex(BufferBuilder buffer, double x, double y, double z,
                                   float r, float g, float b, float a) {
         buffer.pos(x, y, z).color(r, g, b, a).endVertex();
     }
 
-    /** 画一个长方体线框（12 条边） */
+    /** 画一个长方体线框（12 条边）；ox/oy/oz 为相机空间平移量，不新建包围盒 */
     private static void drawBox(BufferBuilder buffer, AxisAlignedBB bb,
+                                double ox, double oy, double oz,
                                 float r, float g, float b, float a) {
-        double x1 = bb.minX, y1 = bb.minY, z1 = bb.minZ;
-        double x2 = bb.maxX, y2 = bb.maxY, z2 = bb.maxZ;
+        double x1 = bb.minX + ox, y1 = bb.minY + oy, z1 = bb.minZ + oz;
+        double x2 = bb.maxX + ox, y2 = bb.maxY + oy, z2 = bb.maxZ + oz;
 
         // 底面 4 条
         line(buffer, x1, y1, z1, x2, y1, z1, r, g, b, a);

@@ -58,6 +58,9 @@ public class GuiConfigScreen extends GuiScreen {
 
     @Override
     public void initGui() {
+        // 改窗口大小时 GuiScreen 只会重调 initGui，不会自动清空按钮；
+        // 不清会让按钮越积越多，配置界面打开越久越卡。
+        this.buttonList.clear();
         // 从子界面（生物选择器）返回时会重新 init：恢复正常的关闭行为
         suppressSaveOnClose = false;
         int cx = this.width / 2;

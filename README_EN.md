@@ -14,13 +14,13 @@ pathfinder.
 
 **Client-only. It sends no chat commands and the server does not need to be modified.**
 
-> **Current version: `1.1.0`**. Adds Anchor Mode — kill the target, walk back to your spawn
-> point automatically, then resume hunting — with Baritone `goto` for the return trip.
-> Back up `config/mobtracker.cfg` before upgrading.
+> **Current version: `1.1.1`**. Fixes frame-rate degradation over long sessions: whitelist and
+> reflection results are now cached, and rendering no longer allocates bounding boxes or formats
+> strings every frame. Feature set is identical to v1.1.0. Back up `config/mobtracker.cfg` before upgrading.
 
 | Item | Value |
 |---|---|
-| Version | 1.1.0 |
+| Version | 1.1.1 |
 | Minecraft | 1.12.2 |
 | Loader | Forge 14.23.5.2854 / 2860 |
 | Side | Client only |
@@ -87,10 +87,10 @@ All four are registered under **Options → Controls → Mob Tracker** and can b
 ## Installation
 
 1. Use **Forge 1.12.2** (14.23.5.2854 or 2860)
-2. Put `mobtracker-1.1.0.jar` into `.minecraft/mods`
+2. Put `mobtracker-1.1.1.jar` into `.minecraft/mods`
 3. Launch the game, join a world, press `G` to start tracking and `O` for config
 
-> `mobtracker-1.1.0.jar` in the repository root is the ready-to-install build (also attached to
+> `mobtracker-1.1.1.jar` in the repository root is the ready-to-install build (also attached to
 > the Releases). You can also [build it yourself](#building-from-source).
 
 ---
@@ -325,7 +325,7 @@ Requires **JDK 8**. The project ships a Gradle 4.9 wrapper and ForgeGradle 3 con
 gradlew.bat build
 ```
 
-Output: `build/libs/mobtracker-1.1.0.jar`
+Output: `build/libs/mobtracker-1.1.1.jar`
 
 > The first build downloads the Gradle distribution, Forge and MCP mappings and needs a network
 > connection. Set `JAVA_HOME` to a JDK 8 install; newer JDKs cannot compile this ForgeGradle 3
@@ -359,6 +359,19 @@ src/main/java/com/example/mobtracker/
 ---
 
 ## Changelog
+
+### v1.1.1
+
+- **Performance**: the whitelist is now cached by its source string. Previously Baritone's
+  predicate called the matcher for every entity in the world, splitting the string and building a
+  new `HashSet` each time — the main cause of frame-rate collapse after long sessions
+- **Performance**: Baritone freelook reflection fields are resolved once instead of walking
+  `Class.forName` + `getMethod` + `getField` every tick
+- **Performance**: tracking boxes now take camera-space offsets instead of allocating two
+  `AxisAlignedBB` objects per target per frame; the HUD no longer calls `String.format` per frame
+- **Performance**: spawn-egg `ItemStack`s are cached, the entity-gone check runs every 16 ticks
+  instead of 4, and GUI buttons no longer accumulate on window resize
+- **Fix**: internal version string was left at `1.0.5`; now synced to `1.1.1`
 
 ### v1.1.0
 

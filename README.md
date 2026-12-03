@@ -12,11 +12,11 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 
 **纯客户端实现，不发送任何聊天指令，服务器不需要安装。**
 
-> **当前版本：`1.1.0` 正式版**。新增锚点模式：击杀目标后自动走回刷新点再继续追怪，回锚优先使用 Baritone goto 寻路。详见下方更新日志。升级前建议备份 `config/mobtracker.cfg`。
+> **当前版本：`1.1.1` 正式版**。修复长时间运行后的帧率衰减：白名单与反射结果改为缓存，渲染不再每帧分配包围盒和格式化字符串。功能与 v1.1.0 一致，详见下方更新日志。升级前建议备份 `config/mobtracker.cfg`。
 
 | 项目 | 说明 |
 |---|---|
-| 版本 | 1.1.0 |
+| 版本 | 1.1.1 |
 | 游戏版本 | 1.12.2 |
 | 加载器 | Forge 14.23.5.2854 / 2860 |
 | 侧 | 仅客户端（Client-only） |
@@ -73,10 +73,10 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 ## 安装
 
 1. 确认客户端是 **Forge 1.12.2**（14.23.5.2854 或 2860 均可）
-2. 把 `mobtracker-1.1.0.jar` 放进 `.minecraft/mods`
+2. 把 `mobtracker-1.1.1.jar` 放进 `.minecraft/mods`
 3. 启动游戏，进入世界后按 `G` 开始追踪，按 `O` 打开配置
 
-> 仓库根目录的 `mobtracker-1.1.0.jar` 就是可直接安装的成品（Releases 里也有）；也可以按
+> 仓库根目录的 `mobtracker-1.1.1.jar` 就是可直接安装的成品（Releases 里也有）；也可以按
 > [从源码构建](#从源码构建) 自己编译。
 
 ---
@@ -323,7 +323,7 @@ HUD 关闭后只显示 `[追踪中] [Baritone寻路] / [Baritone回锚] / [直�
 gradlew.bat build
 ```
 
-产物：`build/libs/mobtracker-1.1.0.jar`
+产物：`build/libs/mobtracker-1.1.1.jar`
 
 > 首次构建会下载 Gradle 发行版、Forge 与 MCP 映射，需要联网并等待数分钟。
 > 建议设置 `JAVA_HOME` 指向 JDK 8，更高版本的 JDK 无法编译 1.12.2 的 ForgeGradle 项目。
@@ -356,6 +356,14 @@ src/main/java/com/example/mobtracker/
 ---
 
 ## 更新日志
+
+### v1.1.1（正式版）
+
+- **性能**：白名单改为按配置字符串缓存。此前 Baritone 谓词会对世界里每个实体调用匹配，每次都拆分字符串并新建 `HashSet`，长时间运行后产生大量短命对象，GC 压力把帧率拖垮——这是"开久了严重掉帧"的主因
+- **性能**：缓存 Baritone freelook 的反射字段，不再每 tick 走一遍 `Class.forName` + `getMethod` + `getField`
+- **性能**：追踪框改为直接传相机空间偏移量，不再每帧为每个目标创建两个 `AxisAlignedBB`；HUD 去掉每帧 `String.format`
+- **性能**：刷怪蛋选择器缓存 `ItemStack`；实体消失检测由每 4 tick 降到每 16 tick；配置界面按钮不再随窗口缩放累积
+- **修复**：内部版本号从残留的 `1.0.5` 同步为 `1.1.1`
 
 ### v1.1.0（正式版）
 

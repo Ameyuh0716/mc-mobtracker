@@ -140,9 +140,10 @@ public final class AnchorManager {
         if (target.world != player.world) {
             return true;
         }
-        // 客户端收到 destroy entity 包后实体会从 loadedEntityList 移除；
-        // 每 4 tick 查一次即可，避免每 tick 线性扫描。
-        if ((player.ticksExisted & 3) == 0
+        // 客户端收到 destroy entity 包后实体会从 loadedEntityList 移除。
+        // loadedEntityList.contains 是线性扫描，RPG 服实体多时每 4 tick 一次也会造成
+        // 周期性小卡顿；降到每 16 tick（约 0.8 秒）一次，对"击杀后回锚"的体感无影响。
+        if ((player.ticksExisted & 15) == 0
                 && !player.world.loadedEntityList.contains(target)) {
             return true;
         }

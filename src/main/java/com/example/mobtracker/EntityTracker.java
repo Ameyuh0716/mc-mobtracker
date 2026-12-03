@@ -33,6 +33,15 @@ public class EntityTracker {
     public static final java.util.Map<String, String> nearbyNames =
             new java.util.LinkedHashMap<String, String>();
 
+    /**
+     * 白名单缓存。Baritone 的 follow 谓词会对世界里每个实体调用 matchesConfig，
+     * 每 4 tick 还有一次全量扫描；如果在那里 split 字符串 + new HashSet，
+     * 每秒会产生上万个短命对象，跑久了 GC 压力会把帧率拖垮。
+     * 只有配置字符串真的变化时才重建。
+     */
+    private static String cachedWhitelistSource = null;
+    private static Set<String> cachedWhitelist = java.util.Collections.<String>emptySet();
+
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {
@@ -77,34 +86,31 @@ public class EntityTracker {
                 centerX - Config.trackingRadius, centerY - Config.trackingRadius, centerZ - Config.trackingRadius,
                 centerX + Config.trackingRadius, centerY + Config.trackingRadius, centerZ + Config.trackingRadius);
 
-        List<Entity> entities = player.world.getEntitiesWithinAABB(Entity.class, searchBox);
+        // 直接按活体生物取，不再把经验球/箭/矿车等全拉进来再逐个 instanceof
+        List<EntityLivingBase> entities =
+                player.world.getEntitiesWithinAABB(EntityLivingBase.class, searchBox);
 
-        // 诊断：记录附近所有活体生物的 注册名->本地化名，便于排查白名单匹配
+        // 诊断表只有白名单模式的 HUD 会用，其它模式别为它做字符串查表
         nearbyNames.clear();
-        for (Entity e : entities) {
-            if (e instanceof EntityLivingBase && e != player && !e.isDead
-                    && !(e instanceof EntityPlayer)) {
-                EntityLivingBase lv = (EntityLivingBase) e;
-                String name = rawEntityName(lv);
-                if (!nearbyNames.containsKey(name)) {
-                    nearbyNames.put(name, displayName(lv));
+        if (Config.mobCategory == 3) {
+            for (EntityLivingBase lv : entities) {
+                if (lv != player && !lv.isDead && !(lv instanceof EntityPlayer)) {
+                    String name = rawEntityName(lv);
+                    if (!nearbyNames.containsKey(name)) {
+                        nearbyNames.put(name, displayName(lv));
+                    }
                 }
             }
         }
 
-        for (Entity entity : entities) {
-            if (!(entity instanceof EntityLivingBase)) {
-                continue;
-            }
-            if (entity == player || entity.isDead) {
+        for (EntityLivingBase living : entities) {
+            if (living == player || living.isDead) {
                 continue;
             }
             // 跳过其他玩家，只追踪生物
-            if (entity instanceof EntityPlayer) {
+            if (living instanceof EntityPlayer) {
                 continue;
             }
-
-            EntityLivingBase living = (EntityLivingBase) entity;
 
             if (!matchesCategory(living, whitelist)) {
                 continue;
@@ -233,17 +239,20 @@ public class EntityTracker {
     }
 
     private static Set<String> buildWhitelist() {
-        Set<String> set = new HashSet<String>();
-        if (Config.customWhitelist == null) {
-            return set;
+        String source = Config.customWhitelist == null ? "" : Config.customWhitelist;
+        if (cachedWhitelistSource != null && cachedWhitelistSource.equals(source)) {
+            return cachedWhitelist;
         }
-        String[] parts = Config.customWhitelist.split("[,，]");
+        Set<String> set = new HashSet<String>();
+        String[] parts = source.split("[,，]");
         for (String part : parts) {
             String normalized = normalize(part);
             if (!normalized.isEmpty()) {
                 set.add(normalized);
             }
         }
+        cachedWhitelistSource = source;
+        cachedWhitelist = set;
         return set;
     }
 
