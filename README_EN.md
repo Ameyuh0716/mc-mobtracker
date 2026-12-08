@@ -14,13 +14,13 @@ pathfinder.
 
 **Client-only. It sends no chat commands and the server does not need to be modified.**
 
-> **Current version: `1.1.1`**. Fixes frame-rate degradation over long sessions: whitelist and
-> reflection results are now cached, and rendering no longer allocates bounding boxes or formats
-> strings every frame. Feature set is identical to v1.1.0. Back up `config/mobtracker.cfg` before upgrading.
+> **Current version: `1.2.0`**. The HUD now shows each mob's custom name first (the individual
+> name an RPG server gives each spawn) with the vanilla entity type in parentheses, e.g.
+> `Elite Skeleton (Skeleton)`. Back up `config/mobtracker.cfg` before upgrading.
 
 | Item | Value |
 |---|---|
-| Version | 1.1.1 |
+| Version | 1.2.0 |
 | Minecraft | 1.12.2 |
 | Loader | Forge 14.23.5.2854 / 2860 |
 | Side | Client only |
@@ -49,7 +49,7 @@ pathfinder.
 - **Nearby mob scanning**: rescans every 4 ticks (~0.2 s), sorted by distance
 - **3D tracking boxes**: wireframe bounding boxes, adjustable color, visible through blocks
 - **Target lines**: a line from the player's eye to each target's center
-- **Info HUD**: target count, radius, follow status, and the nearest 8 targets with name / distance / health
+- **Info HUD**: target count, radius, follow status, and the nearest 8 targets with name / distance / health; the name prefers the mob's custom name (common on RPG servers) with the vanilla type in parentheses
 - **Category filter**: all / hostile / neutral & passive / custom whitelist
 - **Smart whitelist**: matches registry names, `modid:name`, localized names and class names, case-insensitive
 - **Auto-follow**: uses Baritone's A\* pathfinding when available (obstacle avoidance, step-up,
@@ -87,10 +87,10 @@ All four are registered under **Options → Controls → Mob Tracker** and can b
 ## Installation
 
 1. Use **Forge 1.12.2** (14.23.5.2854 or 2860)
-2. Put `mobtracker-1.1.1.jar` into `.minecraft/mods`
+2. Put `mobtracker-1.2.0.jar` into `.minecraft/mods`
 3. Launch the game, join a world, press `G` to start tracking and `O` for config
 
-> `mobtracker-1.1.1.jar` in the repository root is the ready-to-install build (also attached to
+> `mobtracker-1.2.0.jar` in the repository root is the ready-to-install build (also attached to
 > the Releases). You can also [build it yourself](#building-from-source).
 
 ---
@@ -131,6 +131,7 @@ Everything can also be edited directly in `config/mobtracker.cfg`.
 | `boxColor` | `0x00FFFF` | Any `0xRRGGBB` (GUI only offers six presets) |
 | `mobCategory` | `0` | `0`=all `1`=hostile `2`=neutral/passive `3`=custom whitelist |
 | `anchorReturnDistance` | `2.5` | How close counts as "home"; resumes hunting on arrival |
+| `hudNameColors` | `true` | Keep the `§` colour codes in RPG mob names on the HUD. `false` renders them plain white |
 
 ### Whitelist syntax
 
@@ -309,7 +310,9 @@ The first HUD line looks like
 | `Anchor 7.3 blocks` (gold) | Distance to the anchor (Anchor Mode on) |
 
 With the HUD off, only the one-line status is drawn. The target list shows the nearest 8 entries as
-`name distance m HP current/max`; the locked target in Anchor Mode has a green `[Lock]` marker.
+`custom name (vanilla type)  distance m  HP current/max`, for example
+`Elite Skeleton (Skeleton)  8.4m  HP 20/20`; mobs without a custom name show only the type name.
+The locked target in Anchor Mode has a green `[Lock]` marker.
 
 ---
 
@@ -325,7 +328,7 @@ Requires **JDK 8**. The project ships a Gradle 4.9 wrapper and ForgeGradle 3 con
 gradlew.bat build
 ```
 
-Output: `build/libs/mobtracker-1.1.1.jar`
+Output: `build/libs/mobtracker-1.2.0.jar`
 
 > The first build downloads the Gradle distribution, Forge and MCP mappings and needs a network
 > connection. Set `JAVA_HOME` to a JDK 8 install; newer JDKs cannot compile this ForgeGradle 3
@@ -359,6 +362,22 @@ src/main/java/com/example/mobtracker/
 ---
 
 ## Changelog
+
+### v1.2.0
+
+- **HUD target names now read `custom name (vanilla type)`**: RPG servers give every spawn its own
+  name, and the old build only showed the entity type, so you could not tell which mob you were
+  chasing. The mob's own name is shown first, with the vanilla type in parentheses, e.g.
+  `Elite Skeleton (Skeleton)`
+- `§` colour codes are kept as-is, so a name like `Fallen | Wraith` (white first half, cyan second
+  half) keeps the same colours on the HUD as above the mob's head; set `hudNameColors` to `false`
+  to render names plain white. A lone trailing `§` is stripped so a truncated name cannot bleed
+  colour into the distance/health that follows; the parentheses are skipped when the name is empty
+  or identical to the type name
+- The vanilla type name still resolves as built-in Chinese name → `zh_cn` language file → client
+  language → registry name, so Chinese names also appear on English clients
+- Whitelist matching, category filtering and follow logic are untouched; whitelisting by Chinese
+  name or registry name behaves exactly as before
 
 ### v1.1.1
 

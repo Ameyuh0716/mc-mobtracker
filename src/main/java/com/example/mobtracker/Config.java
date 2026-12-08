@@ -29,6 +29,9 @@ public class Config {
     /* 是否在屏幕左上显示目标信息 HUD */
     public static boolean showHud = true;
 
+    /* HUD 里的怪物自定义名是否保留 § 颜色码（RPG 服常用带色名字）；关掉则统一按白色显示 */
+    public static boolean hudNameColors = true;
+
     /* 追踪框颜色 0xRRGGBB */
     public static int boxColor = 0x00FFFF;
 
@@ -87,6 +90,9 @@ public class Config {
         showHud = config.get(CAT, "showHud", true,
                 "Show target info on the HUD").getBoolean();
 
+        hudNameColors = config.get(CAT, "hudNameColors", true,
+                "Keep the section-sign colour codes in RPG mob names on the HUD (false = plain white)").getBoolean();
+
         boxColor = config.get(CAT, "boxColor", 0x00FFFF,
                 "Box color in 0xRRGGBB format").getInt();
 
@@ -134,6 +140,7 @@ public class Config {
         config.get(CAT, "renderBox", true).set(renderBox);
         config.get(CAT, "renderLine", true).set(renderLine);
         config.get(CAT, "showHud", true).set(showHud);
+        config.get(CAT, "hudNameColors", true).set(hudNameColors);
         config.get(CAT, "boxColor", 0x00FFFF).set(boxColor);
         config.get(CAT, "maxTargets", 32).set(maxTargets);
         config.get(CAT, "autoFollow", true).set(autoFollow);

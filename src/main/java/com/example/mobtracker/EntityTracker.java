@@ -10,6 +10,7 @@ import net.minecraft.entity.passive.EntityAnimal;
 import net.minecraft.entity.passive.EntityWaterMob;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.math.AxisAlignedBB;
+import net.minecraft.util.text.TextFormatting;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 
@@ -271,16 +272,83 @@ public class EntityTracker {
         }
     }
 
-    /** 给 HUD 用：优先显示内置中文名 / 本地化名，英文客户端下也能显示中文 */
-    public static String displayName(EntityLivingBase entity) {
-        String zh = MobNames.chinese(rawEntityName(entity));
-        if (zh != null) {
-            return zh;
+    /**
+     * 实体的自定义名字（RPG 服给每只怪单独起的名字）。没有自定义名返回 null。
+     * 默认保留 § 颜色/格式码，让 HUD 和头顶名字牌显示一致（如「白色 堕落 | 青色 恶灵」）；
+     * 配置里把 hudNameColors 关掉则剥成纯文本，统一按白色绘制。
+     */
+    public static String customName(EntityLivingBase entity) {
+        if (entity == null || !entity.hasCustomName()) {
+            return null;
         }
-        String name = entity.getName();
-        if (name == null || name.isEmpty()) {
-            name = normalize(rawEntityName(entity));
+        String tag = entity.getCustomNameTag();
+        if (tag == null) {
+            return null;
+        }
+        String name = (Config.hudNameColors ? trimTrailingCodes(tag) : stripFormatting(tag)).trim();
+        // 只剩格式码、没有可见文字的，当成没有名字
+        if (name.isEmpty() || stripFormatting(name).trim().isEmpty()) {
+            return null;
         }
         return name;
+    }
+
+    /**
+     * 保留格式码，只去掉结尾孤立的 §。有些服会发来被截断的名字，
+     * 末尾挂一个光秃秃的 § 会吞掉后面的字符（包括 HUD 上紧跟的距离/血量）。
+     */
+    private static String trimTrailingCodes(String s) {
+        int end = s.length();
+        while (end > 0 && s.charAt(end - 1) == '\u00A7') {
+            end--;
+        }
+        return end == s.length() ? s : s.substring(0, end);
+    }
+
+    /** 剥掉 §x 格式码，只保留可见文本 */
+    private static String stripFormatting(String s) {
+        if (s.indexOf('\u00A7') < 0) {
+            return s;
+        }
+        StringBuilder out = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\u00A7') {
+                i++; // 跳过格式码字符
+                continue;
+            }
+            out.append(c);
+        }
+        return out.toString();
+    }
+
+    /** 原版类型名：内置中文名优先，其次客户端语言本地化名，最后退回注册名 */
+    public static String vanillaName(EntityLivingBase entity) {
+        String id = rawEntityName(entity);
+        String name = MobNames.localized(id);
+        if (name == null || name.isEmpty()) {
+            name = normalize(id);
+        }
+        return name;
+    }
+
+    /**
+     * 给 HUD 用：RPG 服里同一类型的怪会带不同的自定义名，所以优先显示自定义名，
+     * 后面用括号补上原版类型名，例如「精英骷髅（骷髅）」。
+     * 没有自定义名（或自定义名就是类型名）时只显示类型名，与旧版一致。
+     */
+    public static String displayName(EntityLivingBase entity) {
+        String vanilla = vanillaName(entity);
+        String custom = customName(entity);
+        if (custom == null
+                || normalize(stripFormatting(custom)).equals(normalize(vanilla))) {
+            return vanilla;
+        }
+        if (Config.hudNameColors) {
+            // §r 清掉名字末尾可能残留的粗体/斜体，再切灰色给括号里的类型名
+            return custom + TextFormatting.RESET + TextFormatting.GRAY
+                    + "（" + vanilla + "）";
+        }
+        return custom + "（" + vanilla + "）";
     }
 }
