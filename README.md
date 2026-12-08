@@ -74,10 +74,10 @@ Minecraft **1.12.2 Forge 客户端 Mod**：一键扫描附近怪物，画 3D 追
 
 1. 确认客户端是 **Forge 1.12.2**（14.23.5.2854 或 2860 均可）
 2. 把 `MobTracker-1.2.0.jar` 放进 `.minecraft/mods`
-   （Releases 下载的是这个 ASCII 名；本地构建产物叫 `[怪物追踪]MobTracker-1.2.0.jar`，两个名字都能用）
+   （Releases 下载的是这个 ASCII 名；本地构建产物叫 `[雨模组][怪物追踪]MobTracker-1.2.0.jar`，两个名字都能用）
 3. 启动游戏，进入世界后按 `G` 开始追踪，按 `O` 打开配置
 
-> 构建产物 `build/libs/[怪物追踪]MobTracker-1.2.0.jar` 就是可直接安装的成品（Releases 里也有）；也可以按
+> 构建产物 `build/libs/[雨模组][怪物追踪]MobTracker-1.2.0.jar` 就是可直接安装的成品（Releases 里也有）；也可以按
 > [从源码构建](#从源码构建) 自己编译。
 
 ---
@@ -327,7 +327,7 @@ RPG 服里带名字的怪显示为 `精英骷髅（骷髅）  8.4m  HP 20/20`；
 gradlew.bat build
 ```
 
-产物：`build/libs/[怪物追踪]MobTracker-1.2.0.jar`
+产物：`build/libs/[雨模组][怪物追踪]MobTracker-1.2.0.jar`
 
 > 首次构建会下载 Gradle 发行版、Forge 与 MCP 映射，需要联网并等待数分钟。
 > 建议设置 `JAVA_HOME` 指向 JDK 8，更高版本的 JDK 无法编译 1.12.2 的 ForgeGradle 项目。
