@@ -20,6 +20,8 @@ import org.lwjgl.opengl.GL11;
  */
 public class RenderHandler {
 
+    private static final java.text.DecimalFormat XP_FMT = new java.text.DecimalFormat("#,##0.##");
+
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
         if (!EntityTracker.enabled || EntityTracker.tracked.isEmpty()) {
@@ -100,18 +102,29 @@ public class RenderHandler {
     /** 在 HUD 左上角列出当前目标 */
     @SubscribeEvent
     public void onRenderOverlay(RenderGameOverlayEvent.Text event) {
-        if (!EntityTracker.enabled) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.player == null || mc.fontRenderer == null) {
             return;
         }
-        Minecraft mc = Minecraft.getMinecraft();
-        if (mc.player == null) {
+        if (mc.gameSettings.hideGUI) {
             return;
         }
 
         int y = 8;
+        boolean tracking = EntityTracker.enabled;
+        y = drawStatusLine(mc, y, tracking);
+
+        if (Config.xpHud) {
+            y = drawXpLine(mc, y);
+        }
+
+        if (!tracking) {
+            return;
+        }
+
         if (Config.showHud) {
-            String header = TextFormatting.AQUA + "[追踪中] " + TextFormatting.GRAY
-                    + EntityTracker.tracked.size() + " 个目标 · "
+            String header = TextFormatting.GRAY
+                    + String.valueOf(EntityTracker.tracked.size()) + " 个目标 · "
                     + (Config.anchorMode && AnchorManager.hasAnchor ? "锚点半径 " : "半径 ")
                     + (int) Config.trackingRadius + " 格"
                     + (AutoFollow.following
@@ -173,17 +186,56 @@ public class RenderHandler {
                 }
             }
         } else {
-            mc.fontRenderer.drawStringWithShadow(TextFormatting.AQUA + "[追踪中]"
+            mc.fontRenderer.drawStringWithShadow(TextFormatting.GRAY
                     + (AutoFollow.following
-                        ? TextFormatting.GREEN + (AutoFollow.swimming ? " [水下游泳跟随]"
+                        ? TextFormatting.GREEN + (AutoFollow.swimming ? "[水下游泳跟随]"
                             : (AutoFollow.usingBaritone
-                                ? (AnchorManager.isReturning() ? " [Baritone回锚]" : " [Baritone寻路]")
-                                : (AnchorManager.isReturning() ? " [直线回锚]" : " [简易跟随]")))
+                                ? (AnchorManager.isReturning() ? "[Baritone回锚]" : "[Baritone寻路]")
+                                : (AnchorManager.isReturning() ? "[直线回锚]" : "[简易跟随]")))
                             + (AutoFollow.freeLookActive && !AutoFollow.usingBaritone
                                 ? TextFormatting.AQUA + " [自由视角]" : "")
-                        : TextFormatting.RED + " [仅显示]"),
+                        : TextFormatting.RED + "[仅显示]"),
                     8, y, 0xFFFFFF);
         }
+    }
+
+    /** 状态行：始终绘制，未启用时明确提示 */
+    private int drawStatusLine(Minecraft mc, int y, boolean tracking) {
+        String line;
+        if (tracking) {
+            line = TextFormatting.AQUA + "[追踪中]" + TextFormatting.GRAY + " · "
+                    + (int) Config.trackingRadius + " 格";
+        } else {
+            line = TextFormatting.DARK_GRAY + "[未启用追踪]" + TextFormatting.DARK_GRAY
+                    + " 按 " + keyHint() + " 开启";
+        }
+        mc.fontRenderer.drawStringWithShadow(line, 8, y, 0xFFFFFF);
+        return y + 11;
+    }
+
+    /** 经验行：每分钟经验，累计值持续保留，只有 /expclear 才清零 */
+    private int drawXpLine(Minecraft mc, int y) {
+        boolean fresh = XpMeter.isFresh();
+        String value = fresh
+                ? TextFormatting.GREEN + XP_FMT.format(XpMeter.getRatePerMinute())
+                : TextFormatting.DARK_GRAY + "无数据";
+        String line = TextFormatting.GRAY + "每分钟经验: " + value;
+        if (fresh) {
+            line += TextFormatting.GREEN + "  (+" + XpMeter.getLastGain() + ")";
+        }
+        mc.fontRenderer.drawStringWithShadow(line, 8, y, 0xFFFFFF);
+        return y + 11;
+    }
+
+    private static String keyHint() {
+        try {
+            if (KeyBindings.toggleKey != null
+                    && KeyBindings.toggleKey.getKeyCode() != org.lwjgl.input.Keyboard.KEY_NONE) {
+                return KeyBindings.toggleKey.getDisplayName();
+            }
+        } catch (Throwable ignored) {
+        }
+        return "G";
     }
 
     /**

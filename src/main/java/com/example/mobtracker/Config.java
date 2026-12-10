@@ -27,6 +27,7 @@ public class Config {
     public static boolean renderLine = true;
     /* 是否在屏幕左上显示目标信息 HUD */
     public static boolean showHud = true;
+    public static boolean xpHud = true;
 
     /* HUD 里的怪物自定义名是否保留 § 颜色码（RPG 服常用带色名字）；关掉则统一按白色显示 */
     public static boolean hudNameColors = true;
@@ -90,6 +91,9 @@ public class Config {
         showHud = config.get(CAT, "showHud", true,
                 "Show target info on the HUD").getBoolean();
 
+        xpHud = config.get(CAT, "xpHud", true,
+                "Show the XP-per-minute line on the HUD").getBoolean();
+
         hudNameColors = config.get(CAT, "hudNameColors", true,
                 "Keep the section-sign colour codes in RPG mob names on the HUD (false = plain white)").getBoolean();
 
@@ -142,6 +146,7 @@ public class Config {
         config.get(CAT, "renderBox", true).set(renderBox);
         config.get(CAT, "renderLine", true).set(renderLine);
         config.get(CAT, "showHud", true).set(showHud);
+        config.get(CAT, "xpHud", true).set(xpHud);
         config.get(CAT, "hudNameColors", true).set(hudNameColors);
         config.get(CAT, "boxColor", 0x00FFFF).set(boxColor);
         config.get(CAT, "maxTargets", 32).set(maxTargets);
