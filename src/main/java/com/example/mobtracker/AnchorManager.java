@@ -119,12 +119,19 @@ public final class AnchorManager {
         }
 
         // FOLLOW：目标被击杀 / 从世界消失 → 回锚点
-        if (lockedTarget != null && !EntityTracker.matchesConfig(lockedTarget)) {
-            lockedTarget = null;
-        }
+        //
+        // 顺序很重要：必须先判 isTargetGone，再判 matchesConfig。
+        // matchesConfig 对 isDead 的实体直接返回 false，先执行它会把 lockedTarget
+        // 清成 null，导致 isTargetGone 的守卫条件恒假、forceReturn 永远不触发
+        // ——「击杀后不回锚」就是这么来的（v1.2.0 及以前）。
         if (lockedTarget != null && isTargetGone(lockedTarget, player)) {
             forceReturn("目标已击杀");
             return true;
+        }
+        // 目标还活着但已不符合当前配置（玩家改了白名单/类型）：静默解锁，重新挑目标，
+        // 这种情况不该触发回锚，否则改一次配置就白跑一趟。
+        if (lockedTarget != null && !EntityTracker.matchesConfig(lockedTarget)) {
+            lockedTarget = null;
         }
         // 半径只是“以锚点为中心搜怪”的范围，不做硬性活动边界：
         // 否则目标站在圈边时会出现“追到边界→回家→再追”的循环，永远杀不掉。
