@@ -1,8 +1,0 @@
-{
-  "key.categories.mobtracker": "Mob Tracker",
-  "key.mobtracker.toggle": "Toggle Tracking",
-  "key.mobtracker.config": "Open Config GUI",
-  "key.mobtracker.anchor": "Set anchor at current position",
-  "key.mobtracker.recall": "Return to anchor now",
-  "key.mobtracker.presets": "Open mob presets"
-}

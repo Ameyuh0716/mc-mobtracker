@@ -1,4 +1,4 @@
-package com.example.mobtracker;
+package com.example.yuhcore;
 
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;

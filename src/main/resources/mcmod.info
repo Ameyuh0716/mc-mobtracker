@@ -1,11 +1,11 @@
 [
   {
-    "modid": "mobtracker",
-    "name": "Mob Tracker",
-    "description": "Track nearby mobs and draw highlight boxes. Press G to toggle tracking, O to open config GUI, which includes a visual mob picker.",
+    "modid": "yuhcore",
+    "name": "YuhCore",
+    "description": "MobTracker 追踪/锚点/经验 HUD + 连点器。按 Insert 开关追踪，Home 打开设置，[ ] B ; 控制连点器。",
     "version": "${version}",
     "mcversion": "${mcversion}",
-    "url": "https://github.com/Ameyuh0716/mc-mobtracker",
+    "url": "https://github.com/Ameyuh0716/mc-yuhcore",
     "updateUrl": "",
     "authorList": ["Ameyuh"],
     "credits": "",

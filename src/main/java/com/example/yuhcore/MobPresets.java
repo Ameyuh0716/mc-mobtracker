@@ -1,4 +1,4 @@
-package com.example.mobtracker;
+package com.example.yuhcore;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -17,7 +17,8 @@ import java.util.Locale;
  * 怪物方案（预设白名单）：把「自定义白名单」里的那串注册名存成一个个有名字的方案，
  * 需要时一键切过去，不用每次重新点刷怪蛋。
  *
- * 存储位置：config/mobtracker-presets.json（和 mobtracker.cfg 同目录）。
+ * 存储位置：config/mobtracker-presets.json（和 yuhcore.cfg 同目录）。
+ * 文件名是历史遗留：改名会让用户已存的方案直接"消失"，所以 FILE_NAME 与 HEADER 一律不动。
  * 格式刻意做成「一行一条、Tab 分隔」的纯文本，而不是真 JSON：
  * 1.12.2 时代没有可用的 JSON 库，手写解析器多一堆坑，这种格式改起来也直观：
  *     # 注释行，mobtracker-presets v1

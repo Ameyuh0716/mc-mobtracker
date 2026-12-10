@@ -1,4 +1,4 @@
-package com.example.mobtracker;
+package com.example.yuhcore;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;

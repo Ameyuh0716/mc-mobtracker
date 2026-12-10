@@ -1,4 +1,4 @@
-package com.example.mobtracker;
+package com.example.yuhcore;
 
 import net.minecraft.command.CommandBase;
 import net.minecraft.command.CommandException;
@@ -31,6 +31,6 @@ public class ExpClearCommand extends CommandBase {
     @Override
     public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         XpMeter.reset();
-        sender.sendMessage(new TextComponentString("\u00A7a[MobTracker] \u00A7r经验统计已清零"));
+        sender.sendMessage(new TextComponentString("\u00A7a[YuhCore] \u00A7r经验统计已清零"));
     }
 }

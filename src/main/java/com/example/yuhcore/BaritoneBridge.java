@@ -1,4 +1,4 @@
-package com.example.mobtracker;
+package com.example.yuhcore;
 
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
@@ -21,7 +21,7 @@ import java.util.function.Predicate;
  * 谓词版本完全绕开实体名解析，只用 Baritone 的寻路。
  */
 public final class BaritoneBridge {
-    private static final Logger LOG = LogManager.getLogger("MobTracker-Baritone");
+    private static final Logger LOG = LogManager.getLogger("YuhCore-Baritone");
 
     private static Object followProcess = null;
     private static Method followMethod = null;   // follow(Predicate)
@@ -76,10 +76,10 @@ public final class BaritoneBridge {
 
             followProcess = fp;
             available = true;
-            LOG.info("[MobTracker] 已接入 Baritone follow API，使用其 A* 寻路跟随目标");
+            LOG.info("[YuhCore] 已接入 Baritone follow API，使用其 A* 寻路跟随目标");
         } catch (Throwable t) {
             available = false;
-            LOG.info("[MobTracker] 未检测到可用的 Baritone follow API，使用内置简易跟随："
+            LOG.info("[YuhCore] 未检测到可用的 Baritone follow API，使用内置简易跟随："
                     + t.getClass().getSimpleName() + " " + t.getMessage());
         }
         return available;
@@ -100,7 +100,7 @@ public final class BaritoneBridge {
         try {
             followMethod.invoke(followProcess, filter);
         } catch (Throwable t) {
-            LOG.warn("[MobTracker] Baritone follow 调用失败：" + t);
+            LOG.warn("[YuhCore] Baritone follow 调用失败：" + t);
         }
     }
 
@@ -112,7 +112,7 @@ public final class BaritoneBridge {
         try {
             cancelMethod.invoke(followProcess);
         } catch (Throwable t) {
-            LOG.warn("[MobTracker] Baritone cancel 调用失败：" + t);
+            LOG.warn("[YuhCore] Baritone cancel 调用失败：" + t);
         }
         // follow process 取消后，PathingBehavior 可能还握着一条路径。
         // 紧跟着要么发起 goto（回锚点），要么切内置移动，两种都必须先清干净，
@@ -145,7 +145,7 @@ public final class BaritoneBridge {
         try {
             pathingCancelMethod.invoke(pathingBehavior);
         } catch (Throwable t) {
-            LOG.warn("[MobTracker] Baritone cancelEverything 调用失败：" + t);
+            LOG.warn("[YuhCore] Baritone cancelEverything 调用失败：" + t);
         }
     }
 
@@ -218,11 +218,11 @@ public final class BaritoneBridge {
             if (hasSetter && hasGoal) {
                 customGoalProcess = cgp;
                 goToAvailable = true;
-                LOG.info("[MobTracker] 已接入 Baritone goto API，回锚点使用其 A* 寻路");
+                LOG.info("[YuhCore] 已接入 Baritone goto API，回锚点使用其 A* 寻路");
             }
         } catch (Throwable t) {
             goToAvailable = false;
-            LOG.info("[MobTracker] 未检测到可用的 Baritone goto API，回锚点使用内置直线移动："
+            LOG.info("[YuhCore] 未检测到可用的 Baritone goto API，回锚点使用内置直线移动："
                     + t.getClass().getSimpleName() + " " + t.getMessage());
         }
         return goToAvailable;
@@ -267,7 +267,7 @@ public final class BaritoneBridge {
             }
             return true;
         } catch (Throwable t) {
-            LOG.warn("[MobTracker] Baritone goto 调用失败：" + t);
+            LOG.warn("[YuhCore] Baritone goto 调用失败：" + t);
             return false;
         }
     }

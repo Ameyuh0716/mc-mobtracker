@@ -1,4 +1,4 @@
-package com.example.mobtracker.proxy;
+package com.example.yuhcore.proxy;
 
 public class CommonProxy {
     public void init() {
