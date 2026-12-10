@@ -8,9 +8,8 @@ import net.minecraftforge.fml.common.gameevent.InputEvent;
 import org.lwjgl.input.Keyboard;
 
 /**
- * 六个按键，统一挂在 key.categories.yuhcore 一个分类下：
- *   开关追踪 / 打开设置 / 设锚点 + 连点器三个（自动左键、自动右键、长按右键）。
- * 点击间隔不再占用热键（只有 5 档，配置界面里改 clicker.intervalIndex 即可）。
+ * 七个按键，统一挂在 key.categories.yuhcore 一个分类下：
+ *   开关追踪 / 打开设置 / 设锚点 + 连点器四个（自动左键、自动右键、长按右键、切换间隔）。
  *
  * 默认键位刻意取成「甲方 options.txt 里已经在用的那套」（Insert/Home/End、[ ] B ;）：
  * 改 modid 后 Forge 只按已注册的 key 名读 options.txt，旧 key_key.mobtracker.* /
@@ -46,6 +45,10 @@ public class KeyBindings {
     public static KeyBinding clickHoldKey =
             new KeyBinding("key.yuhcore.click.hold", Keyboard.KEY_B, "key.categories.yuhcore");
 
+    /** 切换点击间隔 */
+    public static KeyBinding clickSpeedKey =
+            new KeyBinding("key.yuhcore.click.speed", Keyboard.KEY_SEMICOLON, "key.categories.yuhcore");
+
     public static void register() {
         ClientRegistry.registerKeyBinding(toggleKey);
         ClientRegistry.registerKeyBinding(configKey);
@@ -53,6 +56,7 @@ public class KeyBindings {
         ClientRegistry.registerKeyBinding(clickLeftKey);
         ClientRegistry.registerKeyBinding(clickRightKey);
         ClientRegistry.registerKeyBinding(clickHoldKey);
+        ClientRegistry.registerKeyBinding(clickSpeedKey);
     }
 
     @SubscribeEvent

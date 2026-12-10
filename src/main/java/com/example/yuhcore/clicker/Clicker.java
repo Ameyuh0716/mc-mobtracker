@@ -1,5 +1,6 @@
 package com.example.yuhcore.clicker;
 
+import com.example.yuhcore.Config;
 import com.example.yuhcore.GuiConfigScreen;
 import com.example.yuhcore.GuiMobSelector;
 import com.example.yuhcore.GuiPresetScreen;
@@ -41,10 +42,11 @@ public final class Clicker {
     private static final int IDX_LEFT = 0;
     private static final int IDX_RIGHT = 1;
     private static final int IDX_HOLD = 2;
+    private static final int IDX_SPEED = 3;
 
     private static final String DEFAULT_INTERVALS = "10,20,40,100,200";
 
-    private final boolean[] prevKeys = new boolean[3];
+    private final boolean[] prevKeys = new boolean[4];
 
     private boolean autoLeft;
     private boolean autoRight;
@@ -229,8 +231,9 @@ public final class Clicker {
         boolean downLeft = isDown(KeyBindings.clickLeftKey);
         boolean downRight = isDown(KeyBindings.clickRightKey);
         boolean downHold = isDown(KeyBindings.clickHoldKey);
+        boolean downSpeed = isDown(KeyBindings.clickSpeedKey);
         // 聊天框要挡；本模组自己的界面（含白名单 GuiTextField）也要挡：
-        // 否则在输入框里打 [ ] 会静默翻转连点器状态，关掉 GUI 后突然开始连点，最难归因。
+        // 否则在输入框里打 [ ] ; 会静默翻转连点器状态，关掉 GUI 后突然开始连点，最难归因。
         boolean typing = isChatScreen(mc.currentScreen) || isOwnGui(mc.currentScreen);
 
         if (!typing) {
@@ -257,10 +260,27 @@ public final class Clicker {
                     releaseHold(mc);
                 }
             }
+            if (downSpeed && !prevKeys[IDX_SPEED]) {
+                nextInterval();
+            }
         }
+
         prevKeys[IDX_LEFT] = downLeft;
         prevKeys[IDX_RIGHT] = downRight;
         prevKeys[IDX_HOLD] = downHold;
+        prevKeys[IDX_SPEED] = downSpeed;
+    }
+
+    private void nextInterval() {
+        if (intervals.length <= 0) {
+            return;
+        }
+        intervalIndex = (intervalIndex + 1) % intervals.length;
+        leftCooldown = 0;
+        rightCooldown = 0;
+        // 只落这一项，避免为一个下标重写整份配置
+        Config.clickIntervalIndex = intervalIndex;
+        Config.saveClickIntervalIndex();
     }
 
     /* ---------------- 实际点击 ---------------- */
