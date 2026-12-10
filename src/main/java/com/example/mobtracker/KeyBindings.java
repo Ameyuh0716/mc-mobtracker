@@ -24,11 +24,16 @@ public class KeyBindings {
     public static KeyBinding recallKey =
             new KeyBinding("key.mobtracker.recall", Keyboard.KEY_J, "key.categories.mobtracker");
 
+    /** 直接打开怪物方案界面，换一套要刷的怪不必先进配置 */
+    public static KeyBinding presetKey =
+            new KeyBinding("key.mobtracker.presets", Keyboard.KEY_P, "key.categories.mobtracker");
+
     public static void register() {
         ClientRegistry.registerKeyBinding(toggleKey);
         ClientRegistry.registerKeyBinding(configKey);
         ClientRegistry.registerKeyBinding(anchorKey);
         ClientRegistry.registerKeyBinding(recallKey);
+        ClientRegistry.registerKeyBinding(presetKey);
     }
 
     @SubscribeEvent
@@ -68,6 +73,10 @@ public class KeyBindings {
 
         if (configKey.isPressed()) {
             mc.displayGuiScreen(new GuiConfigScreen(mc.currentScreen));
+        }
+
+        if (presetKey.isPressed()) {
+            mc.displayGuiScreen(new GuiPresetScreen(mc.currentScreen));
         }
     }
 }

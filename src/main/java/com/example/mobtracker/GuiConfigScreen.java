@@ -26,6 +26,7 @@ public class GuiConfigScreen extends GuiScreen {
     private GuiButton categoryBtn;
     private GuiTextField whitelistField;
     private GuiButton pickerBtn; // 打开可视化生物选择器
+    private GuiButton presetBtn; // 打开方案界面
     private int whitelistLabelY; // 白名单提示文字单独占一行，避免压在上方按钮上
     private GuiButton boxBtn;
     private GuiButton lineBtn;
@@ -63,6 +64,8 @@ public class GuiConfigScreen extends GuiScreen {
         this.buttonList.clear();
         // 从子界面（生物选择器）返回时会重新 init：恢复正常的关闭行为
         suppressSaveOnClose = false;
+        // 子界面可能改过白名单/类型（比如刚应用了某个方案），重新对齐「当前方案」显示
+        MobPresets.syncCurrent();
         int cx = this.width / 2;
         int y = 40;
 
@@ -84,6 +87,12 @@ public class GuiConfigScreen extends GuiScreen {
         whitelistField.setText(Config.customWhitelist);
         pickerBtn = new GuiButton(13, cx + 50, y, 100, 20, "选择生物▸");
         this.buttonList.add(pickerBtn);
+        y += 24;
+
+        // 方案行：一行显示当前方案 + 入口。切换方案后白名单字段和类型按钮都会被改，
+        // 所以进方案界面前要先保存草稿（见下面 case 17），否则返回时会被 initGui 冲掉。
+        presetBtn = new GuiButton(17, cx - 150, y, 300, 20, presetLabel());
+        this.buttonList.add(presetBtn);
         y += 28;
 
         boxBtn = new GuiButton(3, cx - 150, y, 145, 20,
@@ -142,6 +151,9 @@ public class GuiConfigScreen extends GuiScreen {
             case 1:
                 Config.mobCategory = (Config.mobCategory + 1) % 4;
                 categoryBtn.displayString = "怪物类型: " + EntityTracker.categoryName();
+                // 改了类型就不再属于原方案，方案行显示「未命名改动」
+                MobPresets.noteCategoryChanged();
+                presetBtn.displayString = presetLabel();
                 break;
             case 3:
                 Config.renderBox = !Config.renderBox;
@@ -208,6 +220,15 @@ public class GuiConfigScreen extends GuiScreen {
                 suppressSaveOnClose = true;
                 this.mc.displayGuiScreen(new GuiMobSelector(this));
                 break;
+            case 17:
+                // 方案界面是独立入口，可能整体替换白名单/类型。这里先把当前编辑内容当草稿
+                // 写进 Config 并落盘，用户在方案界面里「保存为方案」才不会存到旧值；
+                // 代价是点「取消」不再能回滚到打开配置界面之前的状态（同一个按钮上已提示）。
+                applyWidgetValues();
+                Config.save();
+                suppressSaveOnClose = true;
+                this.mc.displayGuiScreen(new GuiPresetScreen(this));
+                break;
             case 8:
                 applyAndClose();
                 break;
@@ -226,6 +247,13 @@ public class GuiConfigScreen extends GuiScreen {
         this.mc.displayGuiScreen(parent);
     }
 
+    /** 方案按钮上的一行摘要：当前方案名 + 白名单概况 */
+    private String presetLabel() {
+        String name = MobPresets.current();
+        String head = name.isEmpty() ? "未命名改动" : name;
+        return "方案: " + head + "（" + MobPresets.size() + " 个）▸ 切换/保存";
+    }
+
     /** 取消：把实时生效的配置整体还原成打开界面时的值，不写文件 */
     private void cancelAndClose() {
         finished = true;
@@ -239,9 +267,33 @@ public class GuiConfigScreen extends GuiScreen {
         Config.customWhitelist = whitelistField.getText().trim();
     }
 
+    /** 方案界面改过白名单后回到本界面：用 Config 里的值覆盖输入框，否则会被旧文本冲掉 */
+    public void pullFromConfig() {
+        MobPresets.syncCurrent();
+        if (whitelistField != null) {
+            whitelistField.setText(Config.customWhitelist);
+        }
+        if (categoryBtn != null) {
+            categoryBtn.displayString = "怪物类型: " + EntityTracker.categoryName();
+        }
+        if (maxTargetsBtn != null) {
+            maxTargetsBtn.displayString = "最大目标: " + Config.maxTargets;
+        }
+        if (presetBtn != null) {
+            presetBtn.displayString = presetLabel();
+        }
+    }
+
     @Override
     protected void keyTyped(char typedChar, int keyCode) throws IOException {
+        String before = whitelistField.getText();
         whitelistField.textboxKeyTyped(typedChar, keyCode);
+        if (!before.equals(whitelistField.getText())) {
+            // 手改白名单后同步「当前方案」显示（可能与某个方案完全一致，也可能变成未命名改动）
+            Config.customWhitelist = whitelistField.getText().trim();
+            MobPresets.noteWhitelistChanged();
+            presetBtn.displayString = presetLabel();
+        }
         if (keyCode == Keyboard.KEY_RETURN) {
             applyAndClose();
         } else if (keyCode == Keyboard.KEY_ESCAPE) {
@@ -257,12 +309,17 @@ public class GuiConfigScreen extends GuiScreen {
         super.mouseClicked(mouseX, mouseY, mouseButton);
     }
 
+    /** 从子界面（选择器 / 方案界面）返回时刷新控件，让新白名单立刻显示出来 */
+    public void onReturnFromChild() {
+        pullFromConfig();
+    }
+
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         this.drawDefaultBackground();
         this.drawCenteredString(this.fontRenderer, "怪物追踪 配置", this.width / 2, 16, 0xFFFFFF);
         this.drawCenteredString(this.fontRenderer,
-                "按键: G = 开关追踪, O = 配置, H = 设锚点, J = 回锚点（可改键）",
+                "按键: G = 开关追踪, O = 配置, P = 怪物方案, H = 设锚点, J = 回锚点（可改键）",
                 this.width / 2, 28, 0xAAAAAA);
         this.fontRenderer.drawStringWithShadow(
                 "白名单(逗号分隔, 注册名/中文名均可, 不区分大小写):",

@@ -34,18 +34,38 @@ import java.util.Set;
 public class GuiMobSelector extends GuiScreen {
     private final GuiScreen parent;
 
+    /**
+     * 从方案列表进来时的初始选中（null = 用当前配置白名单预填）。
+     * 用于「应用方案」流程：先按方案内容预选，用户还能顺手增减再确认。
+     */
+    private final Set<String> initialSelection;
+
     private static final int COLS = 9;
     private static final int CELL = 36;
-    // 标题/副标题/搜索框/网格各自独立占位，避免文字压框、点击穿透
+    /** 每格的物品图标边长（16 格贴图 + 各自 1px 内缩） */
+    private static final int ITEM_H = 18;
+    // 标题/副标题/搜索框/方案条/网格各自独立占位，避免文字压框、点击穿透
     private static final int TITLE_Y = 8;
     private static final int SUBTITLE_Y = 19;
-    private static final int SEARCH_Y = 35;
-    private static final int GRID_TOP = 67;
+    private static final int PRESET_ROW_Y = 33;
+    private static final int PRESET_BTN_W = 116;
+    private static final int PRESET_BTN_H = 14;
+    private static final int SEARCH_Y = 51;
+    private static final int GRID_TOP = 83;
+    /** 方案条最多显示几个方案，多了提示去方案界面 */
+    private static final int PRESET_BTNS_MAX = 4;
+    /** 方案条按钮的按钮 id 起点，避免和底部按钮撞 id */
+    private static final int PRESET_BTN_ID_BASE = 40;
 
     private GuiTextField searchField;
     private GuiButton saveBtn;
     private GuiButton cancelBtn;
     private GuiButton clearBtn;
+    private GuiButton preset0Btn;
+    private GuiButton preset1Btn;
+    private GuiButton preset2Btn;
+    private GuiButton preset3Btn;
+    private GuiButton presetMoreBtn;
 
     /** 全部可选生物（id 字符串，如 minecraft:cow） */
     private final List<String> allEntities = new ArrayList<String>();
@@ -62,7 +82,12 @@ public class GuiMobSelector extends GuiScreen {
     private final List<String> hoverTip = new ArrayList<String>();
 
     public GuiMobSelector(GuiScreen parent) {
+        this(parent, null);
+    }
+
+    public GuiMobSelector(GuiScreen parent, Set<String> initialSelection) {
         this.parent = parent;
+        this.initialSelection = initialSelection;
     }
 
     @Override
@@ -75,8 +100,20 @@ public class GuiMobSelector extends GuiScreen {
         // 映射不到的（如手输的中文名/类名）放进 passthrough 原样保留，避免丢失
         selected.clear();
         passthrough.clear();
-        if (Config.customWhitelist != null) {
-            for (String part : Config.customWhitelist.split("[,，]")) {
+        String source = Config.customWhitelist;
+        if (initialSelection != null) {
+            // 按方案内容预选：方案里的项同样要过一遍解析，解析不到的原样保留
+            StringBuilder sb = new StringBuilder();
+            for (String key : initialSelection) {
+                if (sb.length() > 0) {
+                    sb.append(',');
+                }
+                sb.append(key);
+            }
+            source = sb.toString();
+        }
+        if (source != null) {
+            for (String part : source.split("[,，]")) {
                 String s = part.trim();
                 if (s.isEmpty()) {
                     continue;
@@ -108,6 +145,66 @@ public class GuiMobSelector extends GuiScreen {
         this.buttonList.add(saveBtn);
         this.buttonList.add(cancelBtn);
         this.buttonList.add(clearBtn);
+
+        buildPresetBar(cx);
+    }
+
+    /**
+     * 方案快捷条：整行「方案: [僵尸] [骷髅] ▸」。
+     * 点一个方案就把它的白名单直接灌进当前多选（不覆盖已手选的项），
+     * 省得每次重新滚网格找蛋；想整体切换去方案界面。
+     */
+    private void buildPresetBar(int cx) {
+        preset0Btn = null;
+        preset1Btn = null;
+        preset2Btn = null;
+        preset3Btn = null;
+        presetMoreBtn = null;
+
+        GuiButton[] slots = new GuiButton[PRESET_BTNS_MAX];
+        int count = Math.min(MobPresets.size(), PRESET_BTNS_MAX);
+        int totalW = count * PRESET_BTN_W + (count > 0 ? (count - 1) * 4 : 0)
+                + (MobPresets.size() > PRESET_BTNS_MAX ? PRESET_BTN_W / 2 + 4 : 0);
+        // 左侧留给「方案:」标签 34px
+        int x = cx - (totalW + 34) / 2 + 34;
+        for (int i = 0; i < count; i++) {
+            MobPresets.Preset preset = MobPresets.get(i);
+            String label = this.fontRenderer.trimStringToWidth(preset.name, PRESET_BTN_W - 10);
+            GuiButton btn = new GuiButton(PRESET_BTN_ID_BASE + i, x,
+                    PRESET_ROW_Y, PRESET_BTN_W, PRESET_BTN_H, label);
+            this.buttonList.add(btn);
+            slots[i] = btn;
+            x += PRESET_BTN_W + 4;
+        }
+        if (MobPresets.size() > PRESET_BTNS_MAX) {
+            presetMoreBtn = new GuiButton(PRESET_BTN_ID_BASE + PRESET_BTNS_MAX, x,
+                    PRESET_ROW_Y, PRESET_BTN_W / 2, PRESET_BTN_H, "▸");
+            this.buttonList.add(presetMoreBtn);
+        }
+        preset0Btn = slots[0];
+        preset1Btn = slots[1];
+        preset2Btn = slots[2];
+        preset3Btn = slots[3];
+    }
+
+    /** 把一个方案的白名单并进当前选择（解析不到的原样带上） */
+    private void mergePreset(int index) {
+        MobPresets.Preset preset = MobPresets.get(index);
+        if (preset == null) {
+            return;
+        }
+        for (String part : preset.whitelist.split("[,，]")) {
+            String s = part.trim();
+            if (s.isEmpty()) {
+                continue;
+            }
+            String resolved = resolveToEntityId(s);
+            if (resolved != null) {
+                selected.add(normalizeStoredKey(resolved));
+            } else {
+                passthrough.add(s);
+            }
+        }
     }
 
     /** 枚举所有注册实体，只保留可追踪的活体生物（排除玩家） */
@@ -186,6 +283,16 @@ public class GuiMobSelector extends GuiScreen {
                 "点击蛋选择/取消 · 滚轮翻页 · 悬停看名字 · 已选 " + selected.size() + " 种",
                 this.width / 2, SUBTITLE_Y, 0xAAAAAA);
 
+        // 方案快捷条提示：贴在按钮左侧，按钮由 buttonList 绘制
+        if (preset0Btn != null) {
+            this.fontRenderer.drawStringWithShadow("方案:",
+                    preset0Btn.x - 32, PRESET_ROW_Y + 4, 0xAAAAAA);
+        } else {
+            this.drawCenteredString(this.fontRenderer,
+                    TextFormatting.GRAY + "还没有保存的方案（配置界面 → 方案▸ 可新建）",
+                    this.width / 2, PRESET_ROW_Y + 4, 0xFFFFFF);
+        }
+
         searchField.drawTextBox();
 
         Minecraft mc = Minecraft.getMinecraft();
@@ -210,26 +317,27 @@ public class GuiMobSelector extends GuiScreen {
                 String id = filtered.get(index);
                 boolean isSelected = selected.contains(normalizeStoredKey(id));
                 boolean hovered = mouseX >= x && mouseX < x + CELL - 2
-                        && mouseY >= y && mouseY < y + CELL - 2;
+                        && mouseY >= y && mouseY < y + ITEM_H;
                 if (hovered) {
                     hoverIndex = index;
                 }
 
                 // 格子底色：选中=深金，悬停=深灰，普通=黑
                 int bg = isSelected ? 0x80551000 : (hovered ? 0x80404040 : 0x60000000);
-                drawRect(x, y, x + CELL - 2, y + CELL - 2, bg);
+                drawRect(x, y, x + CELL - 2, y + ITEM_H, bg);
 
                 // 选中画金色边框
                 if (isSelected) {
                     drawRect(x, y, x + CELL - 2, y + 1, 0xFFFFD700);
-                    drawRect(x, y + CELL - 3, x + CELL - 2, y + CELL - 2, 0xFFFFD700);
-                    drawRect(x, y, x + 1, y + CELL - 2, 0xFFFFD700);
-                    drawRect(x + CELL - 3, y, x + CELL - 2, y + CELL - 2, 0xFFFFD700);
+                    drawRect(x, y + ITEM_H - 1, x + CELL - 2, y + ITEM_H, 0xFFFFD700);
+                    drawRect(x, y, x + 1, y + ITEM_H, 0xFFFFD700);
+                    drawRect(x + CELL - 3, y, x + CELL - 2, y + ITEM_H, 0xFFFFD700);
                 }
 
                 // 刷怪蛋图标：选中项附魔产生光效
                 ItemStack egg = makeEgg(id, isSelected);
-                mc.getRenderItem().renderItemAndEffectIntoGUI(egg, x + 10, y + 9);
+                // 图标在格子里居中：横向留白 = (CELL-2-16)/2 = 9，纵向 = (ITEM_H-16)/2 = 1
+                mc.getRenderItem().renderItemAndEffectIntoGUI(egg, x + 9, y + 1);
             }
         }
 
@@ -309,11 +417,13 @@ public class GuiMobSelector extends GuiScreen {
         int left = gridLeft();
         int right = left + COLS * CELL;
         int bottom = GRID_TOP + visibleRows() * CELL;
-        if (mouseX < left || mouseX >= right || mouseY < GRID_TOP || mouseY >= bottom) {
+        // 每行实际可点区域只有上面的 ITEM_H 高度，整格高度的下半部分是行间空隙
+        int row = (mouseY - GRID_TOP) / CELL;
+        if (mouseX < left || mouseX >= right || mouseY < GRID_TOP || mouseY >= bottom
+                || mouseY - GRID_TOP - row * CELL >= ITEM_H) {
             return;
         }
         int col = (mouseX - left) / CELL;
-        int row = (mouseY - GRID_TOP) / CELL;
         if (col < 0 || col >= COLS || row < 0 || row >= visibleRows()) {
             return;
         }
@@ -370,18 +480,36 @@ public class GuiMobSelector extends GuiScreen {
         if (keyCode == Keyboard.KEY_RETURN) {
             saveAndClose();
         } else if (keyCode == Keyboard.KEY_ESCAPE) {
-            this.mc.displayGuiScreen(parent);
+            showParent();
         }
     }
 
     @Override
     protected void actionPerformed(GuiButton button) {
+        if (button.id >= PRESET_BTN_ID_BASE
+                && button.id < PRESET_BTN_ID_BASE + PRESET_BTNS_MAX) {
+            int index = button.id - PRESET_BTN_ID_BASE;
+            int before = selected.size() + passthrough.size();
+            mergePreset(index);
+            if (selected.size() + passthrough.size() == before) {
+                button.displayString = "已全部选中";
+            }
+            return;
+        }
+        if (button.id == PRESET_BTN_ID_BASE + PRESET_BTNS_MAX) {
+            // 方案太多，跳去方案界面整组切换。直接把工作区当作「待保存草稿」写回 Config，
+            // 否则中途取消会让刚点的方案白点（配置界面里只是改内存，不会先落盘）。
+            saveAndClose();
+            Config.save();
+            this.mc.displayGuiScreen(new GuiPresetScreen(parent));
+            return;
+        }
         switch (button.id) {
             case 0:
                 saveAndClose();
                 break;
             case 1:
-                this.mc.displayGuiScreen(parent);
+                showParent();
                 break;
             case 2:
                 selected.clear();
@@ -409,7 +537,17 @@ public class GuiMobSelector extends GuiScreen {
         Config.customWhitelist = sb.toString();
         // 选完生物自动切到「自定义白名单」，否则设置不生效
         Config.mobCategory = 3;
+        // 手改过白名单就不再等于原方案；内容若正好一致，syncCurrent 会重新认领方案名
+        MobPresets.noteWhitelistChanged();
         // 这里只改内存，不写盘：最终由配置界面的「保存并关闭」落盘，「取消」才能整体回滚
+        showParent();
+    }
+
+    /** 回到配置界面时顺手刷新它上面的白名单输入框（选择器可能整组改过白名单） */
+    private void showParent() {
+        if (parent instanceof GuiConfigScreen) {
+            ((GuiConfigScreen) parent).pullFromConfig();
+        }
         this.mc.displayGuiScreen(parent);
     }
 }

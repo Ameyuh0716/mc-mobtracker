@@ -14,13 +14,13 @@ pathfinder.
 
 **Client-only. It sends no chat commands and the server does not need to be modified.**
 
-> **Current version: `1.2.0`**. The HUD now shows each mob's custom name first (the individual
+> **Current version: `1.3.0`**. The HUD now shows each mob's custom name first (the individual
 > name an RPG server gives each spawn) with the vanilla entity type in parentheses, e.g.
 > `Elite Skeleton (Skeleton)`. Back up `config/mobtracker.cfg` before upgrading.
 
 | Item | Value |
 |---|---|
-| Version | 1.2.0 |
+| Version | 1.3.0 |
 | Minecraft | 1.12.2 |
 | Loader | Forge 14.23.5.2854 / 2860 |
 | Side | Client only |
@@ -65,6 +65,8 @@ pathfinder.
   player-centered tracking radius
 - **Visual mob picker**: a grid of every registered mob (spawn-egg icons), click to select,
   searchable, with tooltips — no more typing registry names by hand
+- **Mob presets**: save the mobs you want to farm as a named preset (as many as you like) and
+  switch the whole set in one click; manage them in-game (apply / overwrite / rename / delete)
 - **Config GUI**: press `O` in game to tweak settings with live preview; **Save** persists,
   **Cancel** rolls everything back
 
@@ -78,8 +80,9 @@ pathfinder.
 | `O` | Open the config GUI | `key.mobtracker.config` |
 | `H` | Set current position as the anchor (also available as a GUI button) | `key.mobtracker.anchor` |
 | `J` | Return to the anchor immediately | `key.mobtracker.recall` |
+| `P` | Open the mob preset screen | `key.mobtracker.presets` |
 
-All four are registered under **Options → Controls → Mob Tracker** and can be rebound.
+All of them are registered under **Options → Controls → Mob Tracker** and can be rebound.
 `H` / `J` only work while tracking is on.
 
 ---
@@ -87,15 +90,30 @@ All four are registered under **Options → Controls → Mob Tracker** and can b
 ## Installation
 
 1. Use **Forge 1.12.2** (14.23.5.2854 or 2860)
-2. Put `mobtracker-1.2.0.jar` into `.minecraft/mods`
+2. Put `mobtracker-1.3.0.jar` into `.minecraft/mods`
 3. Launch the game, join a world, press `G` to start tracking and `O` for config
 
-> `mobtracker-1.2.0.jar` in the repository root is the ready-to-install build (also attached to
+> `mobtracker-1.3.0.jar` in the repository root is the ready-to-install build (also attached to
 > the Releases). You can also [build it yourself](#building-from-source).
 
 ---
 
 ## Configuration
+
+### Mob presets
+
+Press `P` (or use **Presets▸** in the config GUI) to manage named whitelists:
+
+- **Save as preset** stores the current whitelist, category and max targets under a name
+- **Apply** switches the whole set back, the header always shows the active preset
+- **Overwrite** saves the edited whitelist into the selected preset
+- **Rename / Delete** operate on the selected preset
+- Presets live in `config/mobtracker-presets.json`, one preset per line, tab separated:
+  `name <TAB> whitelist <TAB> category <TAB> maxTargets`
+
+> Actions in the preset screen are written to disk immediately; picking a preset from the mob
+> picker's quick bar only merges it into the current selection and still needs **Save** in the
+> config GUI.
 
 Press `O` in game. Changes are **previewed live** (rendering and follow behavior update immediately):
 
@@ -328,7 +346,7 @@ Requires **JDK 8**. The project ships a Gradle 4.9 wrapper and ForgeGradle 3 con
 gradlew.bat build
 ```
 
-Output: `build/libs/mobtracker-1.2.0.jar`
+Output: `build/libs/mobtracker-1.3.0.jar`
 
 > The first build downloads the Gradle distribution, Forge and MCP mappings and needs a network
 > connection. Set `JAVA_HOME` to a JDK 8 install; newer JDKs cannot compile this ForgeGradle 3
@@ -362,6 +380,21 @@ src/main/java/com/example/mobtracker/
 ---
 
 ## Changelog
+
+### v1.3.0
+
+- **Mob presets**: save the selected mobs as a named preset and switch the whole set (whitelist +
+  category + max targets) in one click
+- New key `P` opens the preset screen
+- New **Presets▸** entry in the config GUI, showing the active preset name (or "unsaved changes")
+- Quick preset bar on top of the mob picker merges a whole preset into the current selection
+- Mob picker cells use a shorter row height so more mobs fit on screen
+- Fixed the category button showing a stale label after returning from a child screen
+
+### v1.2.1
+
+- Anchor mode: after the locked target dies the player walks back to the anchor and keeps hunting
+- HUD names keep `§` colour codes (disable with `hudNameColors`)
 
 ### v1.2.0
 

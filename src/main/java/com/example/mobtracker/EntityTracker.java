@@ -43,6 +43,22 @@ public class EntityTracker {
     private static String cachedWhitelistSource = null;
     private static Set<String> cachedWhitelist = java.util.Collections.<String>emptySet();
 
+    /**
+     * 每个 tick 都要判断一次白名单缓存是否有效。这里每次和 Config 字段比引用（O(1)），
+     * 发现变化就清空缓存，下一轮由 buildWhitelist 重新解析。
+     * 有了这一步，切换方案后不必等 tick 计数凑巧对上才生效，横竖都会在 4 tick 内刷新。
+     */
+    private static void ensureWhitelistCacheFresh() {
+        String source = Config.customWhitelist;
+        if (source == null) {
+            source = "";
+        }
+        if (cachedWhitelistSource != null && !cachedWhitelistSource.equals(source)) {
+            // Config.customWhitelist 在 GUI 里通常是新字符串，但为稳妥起见显式标记失效
+            cachedWhitelistSource = null;
+        }
+    }
+
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {
@@ -240,6 +256,7 @@ public class EntityTracker {
     }
 
     private static Set<String> buildWhitelist() {
+        ensureWhitelistCacheFresh();
         String source = Config.customWhitelist == null ? "" : Config.customWhitelist;
         if (cachedWhitelistSource != null && cachedWhitelistSource.equals(source)) {
             return cachedWhitelist;

@@ -11,7 +11,7 @@ import com.example.mobtracker.proxy.CommonProxy;
 public class MobTracker {
     public static final String MODID = "mobtracker";
     public static final String NAME = "Mob Tracker";
-    public static final String VERSION = "1.2.1";
+    public static final String VERSION = "1.3.0";
 
     @Mod.Instance(MODID)
     public static MobTracker instance;

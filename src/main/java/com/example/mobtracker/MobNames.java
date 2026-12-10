@@ -698,6 +698,38 @@ public final class MobNames {
     }
 
     /**
+     * 把白名单字符串压成一行显示用摘要：「僵尸、骷髅、苦力怕 …(+3)」。
+     * 界面上只有一行宽度，超过 maxItems 就省略，避免撑出屏幕。
+     */
+    public static String preview(String whitelist, int maxItems) {
+        if (whitelist == null || whitelist.trim().isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        int shown = 0;
+        int total = 0;
+        for (String part : whitelist.split("[,，]")) {
+            String s = part.trim();
+            if (s.isEmpty()) {
+                continue;
+            }
+            total++;
+            if (shown >= maxItems) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append("、");
+            }
+            sb.append(localized(s.toLowerCase(Locale.ROOT)));
+            shown++;
+        }
+        if (total > shown) {
+            sb.append(" …(+").append(total - shown).append(")");
+        }
+        return sb.toString();
+    }
+
+    /**
      * 检测资源包重载：Forge 1.12.2 没有 ResourceReloadEvent，
      * 但资源包重载后 Minecraft 的资源管理器实例会被重建，
      * 用实例引用变化即可可靠地感知到，从而清缓存重新读语言包。

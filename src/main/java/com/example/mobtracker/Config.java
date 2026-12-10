@@ -25,7 +25,6 @@ public class Config {
 
     /* 是否渲染从玩家到目标的连线 */
     public static boolean renderLine = true;
-
     /* 是否在屏幕左上显示目标信息 HUD */
     public static boolean showHud = true;
 
@@ -61,6 +60,7 @@ public class Config {
 
     public static void init(File file) {
         config = new Configuration(file);
+        MobPresets.init(file);
         load();
     }
 
@@ -130,6 +130,8 @@ public class Config {
         if (config.hasChanged()) {
             config.save();
         }
+        // 白名单/类型可能被方案界面改过，顺便对齐「当前方案」的显示
+        MobPresets.syncCurrent();
     }
 
     /** 把当前内存中的值写回配置文件（GUI 里点保存时调用） */
