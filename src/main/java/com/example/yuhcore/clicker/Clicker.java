@@ -232,7 +232,9 @@ public final class Clicker {
         boolean downRight = isDown(KeyBindings.clickRightKey);
         boolean downHold = isDown(KeyBindings.clickHoldKey);
         boolean downSpeed = isDown(KeyBindings.clickSpeedKey);
-        boolean typing = isChatScreen(mc.currentScreen);
+        // 聊天框要挡；本模组自己的界面（含白名单 GuiTextField）也要挡：
+        // 否则在输入框里打 [ ] ; 会静默翻转连点器状态，关掉 GUI 后突然开始连点，最难归因。
+        boolean typing = isChatScreen(mc.currentScreen) || isOwnGui(mc.currentScreen);
 
         if (!typing) {
             if (downLeft && !prevKeys[IDX_LEFT]) {
