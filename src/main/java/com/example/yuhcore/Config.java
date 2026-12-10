@@ -99,25 +99,33 @@ public class Config {
     public static boolean clickerShowHud = true;
 
     public static void init(File file) {
+        // 必须在 migrateConfigFile 之前取快照：迁移成功后 file 就存在了，判断会永远为 false。
+        // 同时要求「没有迁移标记」：否则用户删掉 yuhcore.cfg 想重置时，会被旧文件再灌一次。
+        File dir = file.getParentFile() == null ? new File("config") : file.getParentFile();
+        File marker = new File(dir, MIGRATION_MARKER);
+        boolean freshConfig = !file.isFile() && !marker.isFile();
         boolean fileMigrated = false;
-        try {
-            fileMigrated = migrateConfigFile(file);
-        } catch (Throwable t) {
-            LOG.warn("[YuhCore] 旧配置迁移失败（不影响启动，继续使用默认值）：" + t);
-        }
-        try {
-            readLegacyClicker(file);
-        } catch (Throwable t) {
-            LOG.warn("[YuhCore] 旧连点器配置读取失败（继续使用默认值）：" + t);
+        if (freshConfig) {
+            try {
+                fileMigrated = migrateConfigFile(file);
+            } catch (Throwable t) {
+                LOG.warn("[YuhCore] 旧配置迁移失败（不影响启动，继续使用默认值）：" + t);
+            }
+            try {
+                readLegacyClicker(file);
+            } catch (Throwable t) {
+                LOG.warn("[YuhCore] 旧连点器配置读取失败（继续使用默认值）：" + t);
+            }
         }
 
         config = new Configuration(file);
         MobPresets.init(file);
         load();
 
-        // load() 刚把 clicker 段读成默认值，这里再把迁移来的旧值盖回去并落盘
+        // load() 刚把 clicker 段读成默认值，这里再把迁移来的旧值盖回去并落盘。
+        // 只在「首次建账」时应用：autoclick.cfg 我们刻意不删，无条件读会让用户每次启动都被旧值覆盖。
         boolean clickerMigrated = false;
-        if (pendingIndex >= 0) {
+        if (freshConfig && pendingIndex >= 0) {
             if (pendingTicks != null) {
                 clickIntervalTicks = pendingTicks;
             }
@@ -129,8 +137,7 @@ public class Config {
                     + " 下标=" + clickIntervalIndex + " HUD=" + clickerShowHud);
         }
         if (fileMigrated || clickerMigrated) {
-            writeMarker(new File(file.getParentFile() == null ? new File("config") : file.getParentFile(),
-                    MIGRATION_MARKER));
+            writeMarker(marker);
         }
     }
 

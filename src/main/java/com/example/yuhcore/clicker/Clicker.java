@@ -15,6 +15,8 @@ import net.minecraft.util.EnumHand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.RayTraceResult;
 import net.minecraftforge.fml.common.ObfuscationReflectionHelper;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
@@ -161,6 +163,18 @@ public final class Clicker {
 
     /* ---------------- Tick ---------------- */
 
+    /**
+     * 事件总线入口：ClientProxy 注册的是本类的 INSTANCE，所以订阅方法必须长在实例上。
+     * 相位固定 START（与 EntityTracker 的 END 无关，互不干扰）。
+     */
+    @SubscribeEvent
+    public void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.START) {
+            return;
+        }
+        tick(Minecraft.getMinecraft());
+    }
+
     public void tick(Minecraft mc) {
         pollKeys(mc);
 
@@ -207,7 +221,10 @@ public final class Clicker {
             rightCooldown = 0;
         }
 
-        applyHoldRight(mc);
+        // GUI 打开时不要按住右键：这里不再调用 applyHoldRight，否则同一 tick 又会把右键按下去
+        if (mc.currentScreen == null) {
+            applyHoldRight(mc);
+        }
     }
 
     private void pollKeys(Minecraft mc) {
