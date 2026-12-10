@@ -248,12 +248,12 @@ public class RenderHandler {
         String label = clicker.currentLabel();
         if (clicker.isAutoLeft()) {
             mc.fontRenderer.drawStringWithShadow(
-                    tr("yuhcore.click.hud.left", "自动左键 %s", label), 8, y, CLICKER_COLOR);
+                    tr("yuhcore.click.hud.left", "自动左键"), 8, y, CLICKER_COLOR);
             y += 11;
         }
         if (clicker.isAutoRight()) {
             mc.fontRenderer.drawStringWithShadow(
-                    tr("yuhcore.click.hud.right", "自动右键 %s", label), 8, y, CLICKER_COLOR);
+                    tr("yuhcore.click.hud.right", "自动右键"), 8, y, CLICKER_COLOR);
             y += 11;
         }
         if (clicker.isHoldRight()) {

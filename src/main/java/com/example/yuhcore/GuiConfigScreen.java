@@ -319,7 +319,7 @@ public class GuiConfigScreen extends GuiScreen {
         this.drawDefaultBackground();
         this.drawCenteredString(this.fontRenderer, "YuhCore 配置", this.width / 2, 16, 0xFFFFFF);
         this.drawCenteredString(this.fontRenderer,
-                "按键: Insert = 开关追踪, Home = 设置, End = 设锚点, [ = 自动左键, ] = 自动右键, B = 长按右键, ; = 切换间隔（可改键）",
+                "按键: Insert = 开关追踪, Home = 设置, End = 设锚点, [ = 自动左键, ] = 自动右键, B = 长按右键（可改键；点击间隔在本界面里改）",
                 this.width / 2, 28, 0xAAAAAA);
         this.fontRenderer.drawStringWithShadow(
                 "白名单(逗号分隔, 注册名/中文名均可, 不区分大小写):",
