@@ -248,25 +248,38 @@ public class RenderHandler {
         String label = clicker.currentLabel();
         if (clicker.isAutoLeft()) {
             mc.fontRenderer.drawStringWithShadow(
-                    I18n.format("yuhcore.click.hud.left", label), 8, y, CLICKER_COLOR);
+                    tr("yuhcore.click.hud.left", "自动左键 %s", label), 8, y, CLICKER_COLOR);
             y += 11;
         }
         if (clicker.isAutoRight()) {
             mc.fontRenderer.drawStringWithShadow(
-                    I18n.format("yuhcore.click.hud.right", label), 8, y, CLICKER_COLOR);
+                    tr("yuhcore.click.hud.right", "自动右键 %s", label), 8, y, CLICKER_COLOR);
             y += 11;
         }
         if (clicker.isHoldRight()) {
             mc.fontRenderer.drawStringWithShadow(
-                    I18n.format("yuhcore.click.hud.hold"), 8, y, CLICKER_COLOR);
+                    tr("yuhcore.click.hud.hold", "长按右键"), 8, y, CLICKER_COLOR);
             y += 11;
         }
         if (clicker.isAutoLeft() || clicker.isAutoRight()) {
             mc.fontRenderer.drawStringWithShadow(
-                    I18n.format("yuhcore.click.hud.interval", label), 8, y, CLICKER_COLOR);
+                    tr("yuhcore.click.hud.interval", "间隔 %s", label), 8, y, CLICKER_COLOR);
             y += 11;
         }
         return y;
+    }
+
+    /**
+     * 查得到翻译就用翻译，查不到就用内置中文。
+     * 1.12.2 里 mod 的语言文件靠 mod 自身资源包加载，一旦 pack.mcmeta 缺失或被判无效包，
+     * I18n 会原样返回键名——那会把裸键直接画到屏幕上，所以这里必须兜底。
+     */
+    private static String tr(String key, String fallback, Object... args) {
+        String s = I18n.format(key, args);
+        if (s == null || s.isEmpty() || s.equals(key)) {
+            s = fallback;
+        }
+        return args.length > 0 ? String.format(s, args) : s;
     }
 
     private static String keyHint() {
