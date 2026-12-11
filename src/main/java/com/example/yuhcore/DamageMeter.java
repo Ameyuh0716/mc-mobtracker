@@ -349,12 +349,11 @@ public class DamageMeter {
                 continue;
             }
             if (e.isDead || !e.isEntityAlive()) {
-                // 本补偿是「安全网」，不是主要修复路径：
-                // 实体死亡那一 tick，sampleHealth 通常已读到 hp=0 并全额计入、把 lastHp 写成 0，
-                // 于是这里的 remain 恒为 0，补偿基本不触发。
-                // DragonCore 一类插件秒删实体时走的是上面的 e == null 分支，按设计不补偿
-                // （历史教训：给 e == null 加补偿会引入巨额假 DPS，详见审查 R1）。
-                // 保留这段是为了兜住「采样循环恰好没跑到该实体、但它已死且仍在列表里」的边角情况。
+                // 安全网（基本不会触发）：实体死亡那一 tick，sampleHealth 通常已读到 hp=0 并全额计入，
+                // lastHp 此时为 0，所以这里 remain 恒为 0。
+                // 真正收不到的「秒删」场景走 e == null 分支 —— 那里刻意不补偿：
+                // getEntityByID == null 也覆盖区块卸载/停止跟踪，补偿会刷出巨额假伤害。
+                // ⚠️ 不要为了"救秒删"把 e == null 加进补偿条件，会重引历史 bug。
                 float remain = lastHp.get(id);
                 boolean ours = attackTick.containsKey(id) && tickCounter <= attackTick.get(id);
                 if (!warmup && remain > (float) MIN_DAMAGE && ours) {
