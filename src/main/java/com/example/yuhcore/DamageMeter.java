@@ -45,10 +45,9 @@ public class DamageMeter {
     private static final int ATTRIBUTION_WINDOW_TICKS = 3;
     /**
      * 弓箭归属的等效窗口：60 tick（箭矢飞行 + 命中延迟）。
-     * 实现方式是把写入的 tick 值前移 57 —— 归属判定那段代码仍然只认「差值 ≤ 3」，
-     * 写 tickCounter+57 时差值从 -57 起算，正好在 60 tick 后越过 3。
+     * attackTick 里存的是「到期 tick」，所以这里直接写 tickCounter + 60，判定与清理只比大小。
      */
-    private static final int BOW_LEAD_TICKS = 57;
+    private static final int BOW_WINDOW_TICKS = 60;
     /** 小于这个值的血量变化视为抖动 / 浮点噪声 */
     private static final double MIN_DAMAGE = 0.001D;
     /** 只统计 32 格内的实体：再远就不可能是自己打的 */
@@ -187,15 +186,17 @@ public class DamageMeter {
         if (target == null || target == player) {
             return;
         }
+        // 两个通道各自判断，绝不能共用一个「左键没按下就 return」的早退，否则弓会被挡掉。
+        // attackTick 存的是「到期 tick」：tickCounter 一旦超过它就作废，判定只看一个比较。
         boolean attackHeld = mc.gameSettings != null && mc.gameSettings.keyBindAttack != null
                 && mc.gameSettings.keyBindAttack.isKeyDown();
-        // 弓：只认「准星 + 攻击键」的话，弓手会看到 DPS≈0，所以主手拿弓拉弦时也给归属，
-        // 但窗口必须放宽（箭矢飞行 + 命中延迟），用 tickCounter+BOW_LEAD_TICKS 等效扩展到 60 tick。
-        boolean bowDrawn = !attackHeld && isBowing(mc, player);
-        if (!attackHeld && !bowDrawn) {
-            return;
+        if (attackHeld) {
+            attackTick.put(target.getEntityId(), tickCounter + ATTRIBUTION_WINDOW_TICKS);
         }
-        attackTick.put(target.getEntityId(), attackHeld ? tickCounter : tickCounter + BOW_LEAD_TICKS);
+        // 弓：箭矢飞行 + 命中延迟，窗口放宽到 60 tick（只认「准星 + 左键」的话弓手 DPS≈0）
+        if (target instanceof EntityLivingBase && isBowing(mc, player)) {
+            attackTick.put(target.getEntityId(), tickCounter + BOW_WINDOW_TICKS);
+        }
     }
 
     private static boolean isBowing(Minecraft mc, EntityPlayer player) {
@@ -203,8 +204,9 @@ public class DamageMeter {
                 || !mc.gameSettings.keyBindUseItem.isKeyDown()) {
             return false;
         }
+        // 1.12.2 的 getHeldItemMainhand() 不会返回 null，空手是 EMPTY，必须用 isEmpty()
         net.minecraft.item.ItemStack held = player.getHeldItemMainhand();
-        return held != null && held.getItem() instanceof net.minecraft.item.ItemBow;
+        return held != null && !held.isEmpty() && held.getItem() instanceof net.minecraft.item.ItemBow;
     }
 
     /**
@@ -223,7 +225,7 @@ public class DamageMeter {
                 || !event.getEntityPlayer().world.isRemote) {
             return;
         }
-        attackTick.put(target.getEntityId(), tickCounter);
+        attackTick.put(target.getEntityId(), tickCounter + ATTRIBUTION_WINDOW_TICKS);
     }
 
     private static void sampleHealth(Minecraft mc, EntityPlayer player, boolean warmup) {
@@ -270,9 +272,8 @@ public class DamageMeter {
                 // 回血 / 无敌帧 / 持平：只对齐基准
                 continue;
             }
-            if (!attackTick.containsKey(id)
-                    || tickCounter - attackTick.get(id) > ATTRIBUTION_WINDOW_TICKS) {
-                // 找不到 3 tick 内的攻击归属 → 不是我们打的（别的玩家、掉落伤害、环境伤害）
+            if (!attackTick.containsKey(id) || tickCounter > attackTick.get(id)) {
+                // 归属已过期 / 从未归属 → 不是我们打的（别的玩家、掉落伤害、环境伤害）
                 continue;
             }
             totalDamage += delta;
@@ -284,17 +285,19 @@ public class DamageMeter {
     }
 
     /**
-     * 防内存膨胀：
-     * 1. attackTick 按时间自然淘汰（只留窗口内的几条）；
+     * 防内存膨胀 + 补刀：
+     * 1. attackTick 存的是到期 tick，`tickCounter > 到期` 即作废（只留窗口内的几条）；
      * 2. 血量记录按「实体是否还在世界里」淘汰 —— 用 getEntityByID 做 O(1) 校验，
-     *    再用数组快照避开「边遍历边删」。
+     *    再用数组快照避开「边遍历边删」；
+     * 3. 淘汰前补一次「补刀」：实体在被采样到 hp=0 之前就被移出世界时，
+     *    最后一击会整笔丢掉（打 Boss 时数字偏低最直接的一处原因）。
      */
     private static void pruneEntities(World world) {
         if (!attackTick.isEmpty()) {
             int[] attackIds = attackTick.keySet().toIntArray();
             for (int i = 0; i < attackIds.length; i++) {
                 int id = attackIds[i];
-                if (tickCounter - attackTick.get(id) > ATTRIBUTION_WINDOW_TICKS) {
+                if (tickCounter > attackTick.get(id)) {
                     attackTick.remove(id);
                 }
             }
@@ -307,6 +310,14 @@ public class DamageMeter {
             int id = trackedIds[i];
             Entity e = world.getEntityByID(id);
             if (e == null || e.isDead || !e.isEntityAlive()) {
+                // 补刀：只剩它还没结算的血；若采样循环已经看到 hp=0，lastHp 已是 0，这里不会重复计
+                float remain = lastHp.get(id);
+                boolean ours = attackTick.containsKey(id) && tickCounter <= attackTick.get(id);
+                if (remain > (float) MIN_DAMAGE && ours) {
+                    totalDamage += remain;
+                    lastHitDamage = remain;
+                    hasData = true;
+                }
                 lastHp.remove(id);
                 lastMaxHp.remove(id);
                 attackTick.remove(id);
