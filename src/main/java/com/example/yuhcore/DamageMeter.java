@@ -134,14 +134,17 @@ public class DamageMeter {
         }
 
         if (mc.world != lastWorld) {
-            // 换了世界实例：旧实体的 id 全部失效，直接清空（比逐个校验便宜且不会漏）
+            // 换了世界实例：旧实体的 id 全部失效，直接清空（比逐个校验便宜且不会漏）。
+            // 同时把计时基准清零：过传送门/重连的加载间隔会被 MAX_TICK_GAP_MS 钳到 5000ms，
+            // 不清基准就等于白送 5 秒分母。
             lastWorld = mc.world;
             clearEntityMaps();
+            lastSampleNanos = 0L;
         }
 
         tickCounter++;
 
-        // 归属证据：每 tick 记录「玩家正对着谁按左键」
+        // 归属证据：每 tick 记录「玩家正对着谁按左键 / 拉弓」
         recordAttackTarget(mc, player);
 
         boolean warmup = player.ticksExisted < WARMUP_TICKS;
@@ -283,7 +286,7 @@ public class DamageMeter {
             hasData = true;
         }
 
-        pruneEntities(mc.world);
+        pruneEntities(mc.world, warmup);
     }
 
     /**
@@ -291,10 +294,12 @@ public class DamageMeter {
      * 1. attackTick 存的是到期 tick，`tickCounter > 到期` 即作废（只留窗口内的几条）；
      * 2. 血量记录按「实体是否还在世界里」淘汰 —— 用 getEntityByID 做 O(1) 校验，
      *    再用数组快照避开「边遍历边删」；
-     * 3. 淘汰前补一次「补刀」：实体在被采样到 hp=0 之前就被移出世界时，
-     *    最后一击会整笔丢掉（打 Boss 时数字偏低最直接的一处原因）。
+     * 3. 淘汰前补一次「补刀」，但**只在实体还在世界里、且真的死了**时才补。
+     *    `getEntityByID == null` 的含义是「不再被客户端跟踪」，它同时覆盖
+     *    区块卸载、服务端停止跟踪（SPacketDestroyEntities，高频路径：打一下就走开）、
+     *    跨维度/插件移除 —— 这些情况下怪还活着，补剩余血量会凭空刷出巨额假伤害。
      */
-    private static void pruneEntities(World world) {
+    private static void pruneEntities(World world, boolean warmup) {
         if (!attackTick.isEmpty()) {
             int[] attackIds = attackTick.keySet().toIntArray();
             for (int i = 0; i < attackIds.length; i++) {
@@ -311,22 +316,28 @@ public class DamageMeter {
         for (int i = 0; i < trackedIds.length; i++) {
             int id = trackedIds[i];
             Entity e = world.getEntityByID(id);
-            if (e == null || e.isDead || !e.isEntityAlive()) {
-                // 补刀：实体在本 tick 的采样之前就被移除（DragonCore 一类 RPG 插件常常击杀瞬间直接
+            if (e == null) {
+                // 只是离开了客户端的视野/跟踪范围，没死 —— 绝不计入伤害
+                lastHp.remove(id);
+                lastMaxHp.remove(id);
+                attackTick.remove(id);
+                continue;
+            }
+            if (e.isDead || !e.isEntityAlive()) {
+                // 补刀：实体在本 tick 的采样之前就被判定死亡（DragonCore 一类插件击杀瞬间直接
                 // delete，没有原版 20 tick 的死亡动画），我们永远读不到 hp=0，最后一击会整个丢掉。
-                // 若上一 tick 血量仍 > 0 且归属未过期，就把剩余血量补记成我们的伤害。
                 // 不会重复计：走原版死亡动画时采样循环已把它读成 hp=0，此时 lastHp.get(id) 就是 0。
                 float remain = lastHp.get(id);
                 boolean ours = attackTick.containsKey(id) && tickCounter <= attackTick.get(id);
-                if (remain > (float) MIN_DAMAGE && ours) {
+                if (!warmup && remain > (float) MIN_DAMAGE && ours) {
                     totalDamage += remain;
                     lastHitDamage = remain;
                     hasData = true;
                 }
-                lastHp.remove(id);
-                lastMaxHp.remove(id);
-                attackTick.remove(id);
             }
+            lastHp.remove(id);
+            lastMaxHp.remove(id);
+            attackTick.remove(id);
         }
     }
 
