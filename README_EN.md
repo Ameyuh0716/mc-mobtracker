@@ -17,12 +17,13 @@ and an auto clicker.
 **Client-only.** It sends no chat commands and the server does not need to be modified.
 The clicker prints nothing to chat — its state lives in the HUD only.
 
-> **Current version: `2.1.0`** — 2.0.0 merged `MobTracker` 1.3.3 and `AutoClick` 1.0.0;
-> 2.1.0 fixes the inflated XP rate after joining and adds damage-per-second tracking.
+> **Current version: `2.2.0`** — 2.0.0 merged `MobTracker` and `AutoClick`; 2.1.0 fixed the inflated
+> XP rate after joining and added damage-per-second tracking; 2.2.0 adds a combat-window
+> attribution mode so skill / DoT damage is no longer dropped.
 
 | Item | Value |
 |---|---|
-| Version | 2.1.0 |
+| Version | 2.2.0 |
 | Minecraft | 1.12.2 |
 | Loader | Forge 14.23.5.2854 / 2860 |
 | Side | Client only |
@@ -74,13 +75,30 @@ visible when tracking is off.
 
 **Damage per second** = total damage ÷ total active seconds (a paused single-player world does not count;
 AFK time still counts towards the denominator, so the number fades naturally after a long break).
-Attribution is "crosshair on the entity + attack key held / bow drawn": 5 ticks for melee,
-30 ticks for arrows (to cover flight time). Like XP, it is only tracked on the target you are
-actually hitting. Two known limitations:
+Like XP, it is only tracked on the target you are actually hitting. Two known limitations:
 
 - **Overkill is not counted**: the client only sees the health the server syncs, so the excess of the
   killing blow (a 30-damage hit on a 20 HP mob) is recorded as 20;
-- **AOE / your own TNT is counted**: splash damage carries no owner information, so it is included.
+- **AOE / your own TNT is counted**: splash damage carries no owner information, so it is included
+  as long as it happens inside the attribution window.
+
+### Attribution modes
+
+The client cannot know *who* dealt a hit, so it combines health diffs with attribution evidence.
+`dmgAttributionMode` selects between two levels:
+
+| Mode | Rule | When to use |
+|---|---|---|
+| `0` strict | Crosshair on the target + attack key (5 ticks), or bow drawn + crosshair on the target (30 ticks) | Melee / bow only; never absorb ally damage |
+| `1` combat window (default) | Everything in strict, plus: any target that is still inside the combat window (`dmgCombatWindowTicks`, default 100 ticks = 5 s) and within `dmgCombatRange` (default 24 blocks) counts its health loss as yours | Skill / spell / DoT builds; single player or small-scale farming |
+
+The combat window covers skill/spell damage, the remaining DoT ticks, reaction/counter damage and the
+finishing blow on a target being chased in front of you. It cannot cover: a target you never directly
+attributed (the first skill hit needs that one crosshair+attack marking, or the target must already be
+inside the window), minion/pet damage, or anything beyond `dmgCombatRange`.
+
+**Cost**: when several players hit the same target, their damage is credited to you (irrelevant in
+single player). Set `dmgAttributionMode` to `0` if that matters.
 
 `/expclear` now clears **both** stats (XP and damage — it never touches your real level), so there is
 no separate `/dmgclear`.
@@ -98,7 +116,7 @@ so the XP re-synced on join cannot push the rate up. XP deltas are accumulated *
    `[雨模组][连点器]AutoClick-*.jar` from `mods/`. YuhCore's modid is `yuhcore`;
    leaving the old MobTracker in place makes Forge abort with a duplicate-mod error, and leaving
    AutoClick in place gives you two keybind sets and two HUDs.
-2. Drop `YuhCore-2.1.0.jar` into `mods/`.
+2. Drop `YuhCore-2.2.0.jar` into `mods/`.
 3. Launch the game and check that all 7 keys are localized in Chinese under Controls.
 
 ## Configuration
@@ -119,7 +137,7 @@ existing presets, so it keeps the historical name.
 
 | Section | Contents |
 |---|---|
-| `general` | radius, mob category / whitelist, box & line, HUD flags (`showHud` / `xpHud` / `dmgHud` / `dmgHudColor`), follow, anchor, auto-clear on join (`autoClearOnJoin` / `xpJoinedServers`) |
+| `general` | radius, mob category / whitelist, box & line, HUD flags (`showHud` / `xpHud` / `dmgHud` / `dmgHudColor`), damage attribution (`dmgAttributionMode` / `dmgCombatWindowTicks` / `dmgCombatRange`), follow, anchor, auto-clear on join (`autoClearOnJoin` / `xpJoinedServers`) |
 | `clicker` | `intervalTicks`, `intervalIndex`, `showHud` |
 
 The four new `general` keys in 2.1.0:
@@ -131,6 +149,14 @@ The four new `general` keys in 2.1.0:
 | `autoClearOnJoin` | `true` | Auto-clear stats on the first join of each server / world |
 | `xpJoinedServers` | empty | Server keys already auto-cleared, comma separated (editing it only re-triggers a clear) |
 
+The three new `general` keys in 2.2.0:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `dmgAttributionMode` | `1` | `0` = strict (crosshair + attack/bow), `1` = combat window (see above) |
+| `dmgCombatWindowTicks` | `100` | Combat window length in ticks, clamped to 20~600 |
+| `dmgCombatRange` | `24.0` | Combat window radius in blocks, clamped to 4~48 |
+
 ## Auto-follow
 
 No chat commands. If the client's Baritone exposes `IFollowProcess.follow(Predicate<Entity>)`, the
@@ -140,12 +166,23 @@ mod passes a prebuilt predicate straight to its A\*. Otherwise it falls back to 
 ## Building from source
 
 ```bash
-JAVA_HOME=<jdk8 path> ./gradlew clean build   # -> build/libs/[雨模组][雨核]YuhCore-2.1.0.jar
-JAVA_HOME=<jdk8 path> ./gradlew distJar       # release: build/dist/YuhCore-2.1.0.jar (ASCII name)
+JAVA_HOME=<jdk8 path> ./gradlew clean build   # -> build/libs/[雨模组][雨核]YuhCore-2.2.0.jar
+JAVA_HOME=<jdk8 path> ./gradlew distJar       # release: build/dist/YuhCore-2.2.0.jar (ASCII name)
 ```
 
 `compileJava` is not a deliverable: use `build` (it runs reobfJar), otherwise the jar keeps MCP
 names and the game dies with `NoSuchMethodError`.
+
+## v2.2.0 changelog
+
+- New "combat window" attribution mode (`dmgAttributionMode=1`, default): strict mode (crosshair +
+  attack key / bow) dropped skill, spell and DoT damage; now any target still inside the combat
+  window (`dmgCombatWindowTicks`, default 100 ticks) and within `dmgCombatRange` (default 24 blocks)
+  has its health loss credited to you;
+- Cost: on multiplayer bosses you absorb your team-mates' damage; switch to `dmgAttributionMode=0`
+  for strict behaviour;
+- The health-diff sampling (`sampleHealth`) and the direct-attack windows (5 ticks melee / 30 ticks
+  bow) are unchanged.
 
 ## v2.1.0 changelog
 

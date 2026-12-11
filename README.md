@@ -12,11 +12,11 @@ Minecraft **1.12.2 Forge 客户端 Mod**：把「怪物追踪」和「连点器�
 
 **纯客户端实现，不发送任何聊天指令，服务器不需要安装。** 连点器不产生任何聊天提示，状态只看 HUD。
 
-> **当前版本：`2.1.0`** —— 2.0.0 由 `MobTracker` 1.3.3 与 `AutoClick` 1.0.0 合并更名而来；2.1.0 修复经验统计进服后虚高，并新增每秒伤害统计。
+> **当前版本：`2.2.0`** —— 2.0.0 合并了 MobTracker 与 AutoClick；2.1.0 修复经验统计进服后虚高并新增每秒伤害；2.2.0 让伤害归属支持「战斗窗口」，技能/DoT 伤害不再漏计。
 
 | 项目 | 说明 |
 |---|---|
-| 版本 | 2.1.0 |
+| 版本 | 2.2.0 |
 | 游戏版本 | 1.12.2 |
 | 加载器 | Forge 14.23.5.2854 / 2860 |
 | 侧 | 仅客户端（Client-only） |
@@ -64,11 +64,25 @@ Minecraft **1.12.2 Forge 客户端 Mod**：把「怪物追踪」和「连点器�
 连点器那几行是红色的，只在你真的开了连点时才占行；关闭追踪后它们依然可见。
 
 **每秒伤害**：总伤害 ÷ 在线总秒数（单人按 Esc 暂停时不计时；挂机、站着不动的时间照样计入分母，所以长时间挂机后数值会自然回落）。
-归属判定是「准星对着它 + 左键按下 / 主手弓拉弦」，近战窗口 5 tick、弓箭窗口 30 tick（覆盖箭矢飞行时间）。
 它和每分钟经验一样，只在「你正在打的目标」身上统计，两条已知限制：
 
 - **过杀伤害统计不到**：客户端只能看到服务端同步下来的血量，最后一刀的真实溢出伤害（比如 20 血的目标被一刀 30 点打死）只能算到 20；
-- **AOE / 你自己放的 TNT 伤害会被算进来**：判定依据是「短窗口内准心对着它按了左键」，爆炸物连带伤害没有归属信息，会一并计入。
+- **AOE / 你自己放的 TNT 伤害会被算进来**：爆炸物连带伤害没有归属信息，只要在窗口内会被一并计入。
+
+### 伤害归属口径
+
+客户端拿不到「这一击是谁打的」，只能靠血量差分 + 归属证据。`dmgAttributionMode` 提供两档：
+
+| 模式 | 判定 | 适用场景 |
+|---|---|---|
+| `0` 严格 | 准星对着目标 + 左键（窗口 5 tick），或主手弓拉弦 + 准星对着目标（窗口 30 tick） | 纯近战/弓；不希望吸收任何队友伤害 |
+| `1` 战斗窗口（默认） | 在严格的基础上，只要该目标仍在交战窗口内（`dmgCombatWindowTicks`，默认 100 tick = 5 秒）且离玩家不超过 `dmgCombatRange`（默认 24 格），它掉血就算你的 | 技能/法术流、DoT 流；单人或小规模刷怪 |
+
+战斗窗口能覆盖：技能/法术伤害、持续伤害(DoT)的后续跳数、反应/反击类伤害、目标在你眼前被追击时的补刀。
+覆盖不了：你从未直接归属过的目标（第一次技能命中必须靠「准星 + 攻击键」那次打标，或该目标本来就在交战窗口里）、
+召唤物/宠物的伤害、超出 `dmgCombatRange` 的远程。
+
+**代价**：多人一起打同一个目标时，队友造成的伤害会被算到你头上（单人刷怪没有这个问题）。介意 DPS 数字被打折/虚高就把 `dmgAttributionMode` 改成 `0`。
 
 `/expclear` 现在一次清零**两类统计**（经验与伤害，不影响人物真实等级/经验），不另外提供 `/dmgclear`。
 每个**服务器 / 单人存档首次进服会自动清零一次**统计，之后进同一个服务器不再自动清（列表记在配置的 `xpJoinedServers` 里）。
@@ -81,7 +95,7 @@ Minecraft **1.12.2 Forge 客户端 Mod**：把「怪物追踪」和「连点器�
 1. **先删掉旧 jar**：`mods/` 里的 `[雨模组][怪物追踪]MobTracker-*.jar` 和 `[雨模组][连点器]AutoClick-*.jar`。
    YuhCore 的 modid 是 `yuhcore`，和 `mobtracker` 同名但不同 id；**旧 MobTracker 不删会触发 Forge 重复 mod 直接崩**，
    旧 AutoClick 不删则会出现两套键位、两套 HUD。
-2. 把 `YuhCore-2.1.0.jar` 放进 `mods/`。
+2. 把 `YuhCore-2.2.0.jar` 放进 `mods/`。
 3. 启动游戏，进「选项 → 控制」确认 7 个键都是中文。
 
 ## 配置
@@ -102,7 +116,7 @@ Minecraft **1.12.2 Forge 客户端 Mod**：把「怪物追踪」和「连点器�
 
 | 段 | 内容 |
 |---|---|
-| `general` | 追踪半径、怪物类型/白名单、追踪框/连线、HUD 开关（`showHud` / `xpHud` / `dmgHud` / `dmgHudColor`）、跟随、锚点、进服自动清零（`autoClearOnJoin` / `xpJoinedServers`） |
+| `general` | 追踪半径、怪物类型/白名单、追踪框/连线、HUD 开关（`showHud` / `xpHud` / `dmgHud` / `dmgHudColor`）、伤害归属（`dmgAttributionMode` / `dmgCombatWindowTicks` / `dmgCombatRange`）、跟随、锚点、进服自动清零（`autoClearOnJoin` / `xpJoinedServers`） |
 | `clicker` | `intervalTicks`（间隔候选，tick）、`intervalIndex`（当前档位）、`showHud`（是否显示连点器行） |
 
 2.1.0 新增的四个 `general` 键：
@@ -114,6 +128,14 @@ Minecraft **1.12.2 Forge 客户端 Mod**：把「怪物追踪」和「连点器�
 | `autoClearOnJoin` | `true` | 每个服务器/存档首次进服是否自动清零统计 |
 | `xpJoinedServers` | 空 | 已自动清零过的服务器/存档 key，逗号分隔，**别手动乱改**（改了会重新触发清零，无害） |
 
+2.2.0 新增的三个 `general` 键：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `dmgAttributionMode` | `1` | `0` = 严格（准星 + 攻击键/弓）；`1` = 战斗窗口。详见上面「伤害归属口径」 |
+| `dmgCombatWindowTicks` | `100` | 战斗窗口时长（tick，20 tick = 1 秒），钳在 20~600 |
+| `dmgCombatRange` | `24.0` | 战斗窗口生效半径（格），钳在 4~48 |
+
 ## 自动跟随
 
 不发送任何聊天指令：探测到客户端自带 Baritone 的 `IFollowProcess.follow(Predicate<Entity>)` 就直接把实体谓词交给它的 A\*；
@@ -122,11 +144,19 @@ Minecraft **1.12.2 Forge 客户端 Mod**：把「怪物追踪」和「连点器�
 ## 从源码构建
 
 ```bash
-JAVA_HOME=<JDK8 路径> ./gradlew clean build      # 产物：build/libs/[雨模组][雨核]YuhCore-2.1.0.jar
-JAVA_HOME=<JDK8 路径> ./gradlew distJar          # Release 用：build/dist/YuhCore-2.1.0.jar（纯 ASCII 名）
+JAVA_HOME=<JDK8 路径> ./gradlew clean build      # 产物：build/libs/[雨模组][雨核]YuhCore-2.2.0.jar
+JAVA_HOME=<JDK8 路径> ./gradlew distJar          # Release 用：build/dist/YuhCore-2.2.0.jar（纯 ASCII 名）
 ```
 
 `compileJava` 不等于交付：必须走 `build`（含 reobfJar），否则 jar 里是 MCP 名，进游戏会 `NoSuchMethodError`。
+
+## v2.2.0 更新日志
+
+- 伤害归属新增「战斗窗口」模式（`dmgAttributionMode=1`，默认）：严格模式（准星 + 攻击键/弓）会漏掉
+  技能/法术/DoT 的伤害，现在只要目标仍在交战窗口（`dmgCombatWindowTicks`，默认 100 tick）
+  且距离在 `dmgCombatRange`（默认 24 格）内，掉血就算你的；
+- 代价：多人同时打同一目标时会吸收队友伤害，介意可切回 `dmgAttributionMode=0` 严格模式；
+- 血量差分采集逻辑（`sampleHealth`）、近战 5 tick / 弓 30 tick 的直接归属窗口均未改动。
 
 ## v2.1.0 更新日志
 

@@ -20,8 +20,12 @@ import java.util.List;
  * 采集口径（纯客户端，多人服也有效）：
  * 1. 只看血量差分 —— 每 tick 对附近的 {@link EntityLivingBase} 记录一次血量，
  *    下一 tick 的「上一 tick 血量 − 当前血量」就是这一 tick 掉的血；
- * 2. 每次掉血必须能在 3 tick（150ms）内找到「玩家正在对着这个实体按左键」的归属证据，
- *    否则认为是别的玩家 / 环境造成的伤害，不计入 —— 这是客户端拿不到伤害来源的唯一出路；
+ * 2. 每次掉血必须能找到归属证据，否则认为是别的玩家 / 环境造成的伤害，不计入
+ *    （这是客户端拿不到伤害来源的唯一出路）。证据有两档，由 {@code Config.dmgAttributionMode} 选：
+ *    - 0 = 严格：5 tick 内「准星对着它 + 左键」，或 30 tick 内「主手弓拉弦 + 准星对着它」；
+ *    - 1 = 战斗窗口（默认）：在「严格」的基础上，只要该实体仍在交战窗口内
+ *      （{@code dmgCombatWindowTicks}）且离玩家不超过 {@code dmgCombatRange}，
+ *      它掉血就算我们的 —— 用来覆盖技能/法术、DoT 后续跳数这类没有准星证据的伤害；
  * 3. 服务端事件（LivingHurtEvent / LivingDamageEvent / StatList.DAMAGE_DEALT）在多人服上
  *    要么不派发给客户端、要么恒为 0，所以一个都不用。
  *
@@ -82,6 +86,8 @@ public class DamageMeter {
     private static final Int2FloatOpenHashMap lastHp = new Int2FloatOpenHashMap(64);
     private static final Int2FloatOpenHashMap lastMaxHp = new Int2FloatOpenHashMap(64);
     private static final Int2IntOpenHashMap attackTick = new Int2IntOpenHashMap(64);
+    /** 已交战到期 tick：一旦我们对某实体归属成功过，窗口内它再掉血也算我们的 */
+    private static final Int2IntOpenHashMap engagedExpire = new Int2IntOpenHashMap(64);
 
     /** 用来识别「换世界（换服/回主菜单再进）」，换实例时清空全部 map，防止内存与陈旧数据 */
     private static World lastWorld;
@@ -298,13 +304,27 @@ public class DamageMeter {
                 // 回血 / 无敌帧 / 持平：只对齐基准
                 continue;
             }
-            if (!attackTick.containsKey(id) || tickCounter > attackTick.get(id)) {
-                // 归属已过期 / 从未归属 → 不是我们打的（别的玩家、掉落伤害、环境伤害）
+            // 归属：直接证据（准星 + 攻击键/弓）或 战斗窗口（已交战，见 dmgAttributionMode）
+            boolean direct = attackTick.containsKey(id) && tickCounter <= attackTick.get(id);
+            boolean engaged = Config.dmgAttributionMode == 1
+                    && engagedExpire.containsKey(id) && tickCounter <= engagedExpire.get(id)
+                    && e.getDistanceSq(player) <= Config.dmgCombatRange * Config.dmgCombatRange;
+            if (!direct && !engaged) {
+                // 既没有直接攻击证据，也不在交战窗口内 → 别人的伤害，丢弃
                 continue;
             }
+            // 战斗窗口（dmgAttributionMode=1）能覆盖：技能/法术伤害、持续伤害(DoT)的后续跳数、
+            // 反应/反击类伤害、以及目标在你眼前被追击时的补刀 —— 只要它还在窗口内且在我们附近。
+            // 覆盖不了：你从未直接归属过的目标（第一次技能命中必须靠准星+攻击键那次打标，
+            // 或者该目标本来就在交战窗口里）、召唤物/宠物的伤害、超出 dmgCombatRange 的远程。
+            // 代价：多人一起打同一目标时，别人造成的伤害会计到你头上（单人刷怪无此问题）。
             totalDamage += delta;
             lastHitDamage = delta;
             hasData = true;
+            // 归属成功即续期交战时窗（取较大值，绝不让已有窗口被顶短）
+            int engage = tickCounter + Config.dmgCombatWindowTicks;
+            int prevEngage = engagedExpire.containsKey(id) ? engagedExpire.get(id) : 0;
+            engagedExpire.put(id, Math.max(prevEngage, engage));
             // 立刻刷新一次，避免清零后第一秒显示「0.00（+8）」这种观感 bug；
             // 1000ms 节流只保留给空闲时的自然衰减。
             refreshDps();
@@ -315,7 +335,8 @@ public class DamageMeter {
 
     /**
      * 防内存膨胀 + 补刀：
-     * 1. attackTick 存的是到期 tick，`tickCounter > 到期` 即作废（只留窗口内的几条）；
+     * 1. attackTick / engagedExpire 存的是到期 tick，`tickCounter > 到期` 即作废
+     *    （只留窗口内的几条，不会随实体数无界增长）；
      * 2. 血量记录按「实体是否还在世界里」淘汰 —— 用 getEntityByID 做 O(1) 校验，
      *    再用数组快照避开「边遍历边删」；
      * 3. 淘汰前补一次「补刀」，但**只在实体还在世界里、且真的死了**时才补。
@@ -333,6 +354,15 @@ public class DamageMeter {
                 }
             }
         }
+        if (!engagedExpire.isEmpty()) {
+            int[] engagedIds = engagedExpire.keySet().toIntArray();
+            for (int i = 0; i < engagedIds.length; i++) {
+                int id = engagedIds[i];
+                if (tickCounter > engagedExpire.get(id)) {
+                    engagedExpire.remove(id);
+                }
+            }
+        }
         if (lastHp.isEmpty()) {
             return;
         }
@@ -346,6 +376,7 @@ public class DamageMeter {
                 lastHp.remove(id);
                 lastMaxHp.remove(id);
                 attackTick.remove(id);
+                engagedExpire.remove(id);
                 continue;
             }
             if (e.isDead || !e.isEntityAlive()) {
@@ -366,6 +397,7 @@ public class DamageMeter {
             lastHp.remove(id);
             lastMaxHp.remove(id);
             attackTick.remove(id);
+            engagedExpire.remove(id);
         }
     }
 
@@ -373,6 +405,7 @@ public class DamageMeter {
         lastHp.clear();
         lastMaxHp.clear();
         attackTick.clear();
+        engagedExpire.clear();
     }
 
     private static void refreshDps() {
