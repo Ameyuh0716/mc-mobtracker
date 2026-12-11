@@ -33,6 +33,7 @@ public class ExpClearCommand extends CommandBase {
         // 一个命令清两类统计：不额外提供 /dmgclear（用户少记一个命令）
         XpMeter.reset();
         DamageMeter.reset();
-        sender.sendMessage(new TextComponentString("\u00A7a[YuhCore] \u00A7r经验与伤害统计已清零"));
+        sender.sendMessage(new TextComponentString(
+                "\u00A7a[YuhCore] \u00A7r经验与伤害统计已清零（不影响人物真实等级/经验）"));
     }
 }

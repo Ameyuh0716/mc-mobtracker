@@ -45,6 +45,14 @@ public class XpMeter {
     private static long lastGain;
     private static long windowXp;
 
+    /**
+     * 是否已经产生过一次有效数据。
+     * 有符号累加后 windowXp 可能被扣回 0（死亡掉级后重新练），
+     * 若继续用「windowXp > 0」当「有无数据」，玩家死一次 HUD 就会闪成「无数据」，会被当成 bug。
+     * 所以「有无数据」与「数值大小」解耦，只有 reset() 才置 false。
+     */
+    private static boolean hasData;
+
     private static double ratePerMinute;
 
     /**
@@ -74,7 +82,7 @@ public class XpMeter {
     }
 
     public static boolean isFresh() {
-        return windowXp > 0L;
+        return hasData;
     }
 
     /** 唯一的清零入口：/expclear（同时清 {@link DamageMeter}）。 */
@@ -86,6 +94,7 @@ public class XpMeter {
         lastTotal = 0L;
         lastGain = 0L;
         windowXp = 0L;
+        hasData = false;
         ratePerMinute = 0.0D;
         // sessionInit 不在这里复位，理由见字段注释
     }
@@ -114,6 +123,9 @@ public class XpMeter {
 
         long now = System.nanoTime();
         boolean warmup = player.ticksExisted < WARMUP_TICKS;
+        // 1.12.2 单人按 Esc 暂停时 runTick 仍在跑、ClientTickEvent 照发，
+        // 不排除暂停的话「在线活跃时长」就名不副实（多人 Esc 不暂停世界，这里自然是 false）。
+        boolean paused = mc.isGamePaused();
         long total = totalPoints(player);
 
         String key = player.getUniqueID().toString() + "@" + player.dimension;
@@ -135,13 +147,17 @@ public class XpMeter {
         long delta = total - lastTotal;
         lastTotal = total;
 
+        // 有符号累加、下限 0：只加不减会让「死亡掉级后重新练回来」「服务器插件重置等级」
+        // 这几千点被重复记账，是「永久虚高」的另一半根，光靠进服预热治不到。
+        windowXp = Math.max(0L, windowXp + delta);
         if (delta > 0L) {
-            windowXp += delta;
+            // 最近一次净获得仍只记正向增量（掉级不要把 (+N) 变成 (-N)，那不是「获得」）
             lastGain = delta;
+            hasData = true;
         }
-        // delta <= 0（升级换算法、消耗经验、服务端回退）只对齐基准，不减累计值。
 
-        if (lastSampleNanos == 0L) {
+        if (paused || lastSampleNanos == 0L) {
+            // 暂停期间分母冻结，但基准照推，避免解除暂停的那一 tick 被灌进一大段时长
             lastSampleNanos = now;
             return;
         }
@@ -185,13 +201,15 @@ public class XpMeter {
 
     /**
      * 会话 key：
-     * "srv:&lt;服务器地址小写&gt;" 或 "sp:&lt;存档文件夹名&gt;"。
-     * 不能用全局布尔 —— 换第二个服时同样需要「首次清零」。
+     * "srv:&lt;服务器 host（不含端口）小写&gt;" 或 "sp:&lt;存档文件夹名&gt;"。
+     *
+     * 只看 host、丢掉端口：BC / Velocity 群组服大厅 :25565 → 游戏服 :25566，
+     * 带端口会让每跳一次子服就判成「新服务器」→ 反复自动清零，统计永远停在 0.x。
+     * 也不能用全局布尔 —— 换第二个服时同样需要「首次清零」。
      */
     private static String serverKey(Minecraft mc) {
         if (mc.getCurrentServerData() != null) {
-            String ip = mc.getCurrentServerData().serverIP;
-            return "srv:" + (ip == null ? "unknown" : ip.toLowerCase(Locale.ROOT));
+            return "srv:" + normalizeHost(mc.getCurrentServerData().serverIP);
         }
         if (mc.getIntegratedServer() != null) {
             String folder = mc.getIntegratedServer().getFolderName();
@@ -200,6 +218,30 @@ public class XpMeter {
             }
         }
         return "sp:unknown";
+    }
+
+    /** 把 "play.example.com:25565" / "[::1]:25565" 归一成 "play.example.com" / "[::1]" */
+    private static String normalizeHost(String raw) {
+        if (raw == null) {
+            return "unknown";
+        }
+        String host = raw.trim();
+        if (host.isEmpty()) {
+            return "unknown";
+        }
+        if (host.startsWith("[")) {
+            // IPv6 字面量：[地址]:端口 —— 方括号内的冒号是地址的一部分，不能当成端口分隔符
+            int close = host.indexOf(']');
+            if (close > 0) {
+                host = host.substring(0, close + 1);
+            }
+        } else {
+            int colon = host.indexOf(':');
+            if (colon > 0) {
+                host = host.substring(0, colon);
+            }
+        }
+        return host.toLowerCase(Locale.ROOT);
     }
 
     private static void refreshRate() {

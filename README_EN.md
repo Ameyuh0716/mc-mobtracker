@@ -72,20 +72,25 @@ Top-left, top to bottom, each line appears only when relevant and all of them sh
 The clicker lines are red and only occupy rows while the clicker is actually running — and they stay
 visible when tracking is off.
 
-**Damage per second** = total damage ÷ total active seconds (AFK time counts towards the denominator,
-so the number fades naturally after a long break). Like XP, it is only tracked on the target you are
+**Damage per second** = total damage ÷ total active seconds (a paused single-player world does not count;
+AFK time still counts towards the denominator, so the number fades naturally after a long break).
+Attribution is "crosshair on the entity + attack key held / bow drawn": 3 ticks for melee,
+60 ticks for arrows (to cover flight time). Like XP, it is only tracked on the target you are
 actually hitting. Two known limitations:
 
 - **Overkill is not counted**: the client only sees the health the server syncs, so the excess of the
   killing blow (a 30-damage hit on a 20 HP mob) is recorded as 20;
-- **AOE / your own TNT is counted**: attribution is "crosshair on the entity + attack key held within
-  3 ticks", and splash damage carries no owner information, so it is included.
+- **AOE / your own TNT is counted**: splash damage carries no owner information, so it is included.
 
-`/expclear` now clears **both** stats (XP and damage); there is no separate `/dmgclear`.
+`/expclear` now clears **both** stats (XP and damage — it never touches your real level), so there is
+no separate `/dmgclear`.
 Stats are **auto-cleared silently on the first join of each server / world** and not cleared again on
 later joins of the same one (the list lives in `xpJoinedServers` in the config).
+The server key is the bare host without the port, so a BungeeCord / Velocity lobby → game-server
+switch does not count as a new server and cannot clear your stats over and over.
 The first 3 seconds after joining are a warm-up window: baselines are aligned, nothing is accumulated,
-so the XP re-synced on join cannot push the rate up.
+so the XP re-synced on join cannot push the rate up. XP deltas are accumulated **signed** (floored at
+0), so XP re-earned after a death or a plugin level reset is not double-counted.
 
 ## Installation
 
@@ -150,10 +155,14 @@ names and the game dies with `NoSuchMethodError`.
 - Timing switched from wall clock to **active in-world time** (`System.nanoTime()` monotonic
   accumulation, only on in-world ticks, each tick capped at 5 s), so offline time no longer
   dilutes the rate;
-- New **damage-per-second** HUD line (`每秒钟伤害: 12.34（+8）`) built from health diffs plus a
-  3-tick attack-attribution window — client-side only, works on multiplayer servers;
+- New **damage-per-second** HUD line (`每秒钟伤害: 12.34（+8）`) built from health diffs plus an
+  attack-attribution window (3 ticks melee / 60 ticks bow) — client-side only, works on multiplayer
+  servers;
+- Active time excludes single-player pause; XP deltas are accumulated signed (floored at 0), which
+  also kills the double-counting after death / plugin level resets;
 - `/expclear` clears both XP and damage; stats are **auto-cleared silently on the first join of each
-  server / world** (no chat output at all);
+  server / world** (no chat output at all), and the server key is host-only so a proxy lobby → game
+  server switch does not re-trigger it;
 - HUD got a screen-height clamp so it no longer draws off-screen on low resolutions with a large
   GUI scale.
 

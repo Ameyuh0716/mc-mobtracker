@@ -43,6 +43,12 @@ public class DamageMeter {
     private static final int WARMUP_TICKS = 60;
     /** 伤害归属窗口：3 tick ≈ 150ms */
     private static final int ATTRIBUTION_WINDOW_TICKS = 3;
+    /**
+     * 弓箭归属的等效窗口：60 tick（箭矢飞行 + 命中延迟）。
+     * 实现方式是把写入的 tick 值前移 57 —— 归属判定那段代码仍然只认「差值 ≤ 3」，
+     * 写 tickCounter+57 时差值从 -57 起算，正好在 60 tick 后越过 3。
+     */
+    private static final int BOW_LEAD_TICKS = 57;
     /** 小于这个值的血量变化视为抖动 / 浮点噪声 */
     private static final double MIN_DAMAGE = 0.001D;
     /** 只统计 32 格内的实体：再远就不可能是自己打的 */
@@ -62,6 +68,11 @@ public class DamageMeter {
     /** 最近一次被归属到的命中伤害；四舍五入交给渲染层（getter 里取整） */
     private static double lastHitDamage;
     private static double dps;
+    /**
+     * 是否已经产生过有效数据。用累计值判断会在「打了一下又全被扣除」时闪成「无数据」，
+     * 所以「有无数据」独立成标志，只有 reset() 才置 false。
+     */
+    private static boolean hasData;
 
     /** 上一 tick 血量 / 上一 tick 血量上限 / 最近一次攻击归属的 tick */
     private static final Int2FloatOpenHashMap lastHp = new Int2FloatOpenHashMap(64);
@@ -93,7 +104,7 @@ public class DamageMeter {
     }
 
     public static boolean isFresh() {
-        return totalDamage > 0.0D;
+        return hasData;
     }
 
     /** 清零：与 {@link XpMeter#reset()} 成对调用（/expclear、每服务器首次进服） */
@@ -104,6 +115,7 @@ public class DamageMeter {
         totalDamage = 0.0D;
         lastHitDamage = 0.0D;
         dps = 0.0D;
+        hasData = false;
         clearEntityMaps();
         lastWorld = null;
     }
@@ -137,8 +149,10 @@ public class DamageMeter {
         sampleHealth(mc, player, warmup);
 
         long now = System.nanoTime();
-        if (warmup || lastSampleNanos == 0L) {
-            // 预热期 / 首 tick：只推进基准，分母不吃进服那 3 秒
+        // 1.12.2 单人按 Esc 暂停时 ClientTickEvent 照发，暂停期间不能推进活跃时长
+        boolean paused = mc.isGamePaused();
+        if (warmup || paused || lastSampleNanos == 0L) {
+            // 预热期 / 暂停 / 首 tick：只推进基准，分母不吃这些时间
             lastSampleNanos = now;
             return;
         }
@@ -158,17 +172,13 @@ public class DamageMeter {
     }
 
     /**
-     * 攻击归属的主判据：准心命中 + 左键按下。
+     * 攻击归属的主判据：准心命中 + 攻击输入。
      *
-     * 客户端多人环境里 {@code AttackEntityEvent} 基本不会触发
-     * （{@code PlayerControllerMP.attackEntity} 不走 {@code attackTargetEntityWithCurrentItem}），
-     * 所以这里直接读 ray trace 结果；事件订阅只作为补充信号。
+     * 客户端多人环境里 {@code AttackEntityEvent} 其实会触发
+     * （{@code PlayerControllerMP.attackEntity} 会走 {@code attackTargetEntityWithCurrentItem}），
+     * 但这里仍直接读 ray trace + 按键：延迟更低、且能覆盖弓（事件只在命中瞬间才有）。
      */
     private static void recordAttackTarget(Minecraft mc, EntityPlayer player) {
-        if (mc.gameSettings == null || mc.gameSettings.keyBindAttack == null
-                || !mc.gameSettings.keyBindAttack.isKeyDown()) {
-            return;
-        }
         RayTraceResult hit = mc.objectMouseOver;
         if (hit == null || hit.typeOfHit != RayTraceResult.Type.ENTITY) {
             return;
@@ -177,7 +187,24 @@ public class DamageMeter {
         if (target == null || target == player) {
             return;
         }
-        attackTick.put(target.getEntityId(), tickCounter);
+        boolean attackHeld = mc.gameSettings != null && mc.gameSettings.keyBindAttack != null
+                && mc.gameSettings.keyBindAttack.isKeyDown();
+        // 弓：只认「准星 + 攻击键」的话，弓手会看到 DPS≈0，所以主手拿弓拉弦时也给归属，
+        // 但窗口必须放宽（箭矢飞行 + 命中延迟），用 tickCounter+BOW_LEAD_TICKS 等效扩展到 60 tick。
+        boolean bowDrawn = !attackHeld && isBowing(mc, player);
+        if (!attackHeld && !bowDrawn) {
+            return;
+        }
+        attackTick.put(target.getEntityId(), attackHeld ? tickCounter : tickCounter + BOW_LEAD_TICKS);
+    }
+
+    private static boolean isBowing(Minecraft mc, EntityPlayer player) {
+        if (mc.gameSettings == null || mc.gameSettings.keyBindUseItem == null
+                || !mc.gameSettings.keyBindUseItem.isKeyDown()) {
+            return false;
+        }
+        net.minecraft.item.ItemStack held = player.getHeldItemMainhand();
+        return held != null && held.getItem() instanceof net.minecraft.item.ItemBow;
     }
 
     /**
@@ -250,6 +277,7 @@ public class DamageMeter {
             }
             totalDamage += delta;
             lastHitDamage = delta;
+            hasData = true;
         }
 
         pruneEntities(mc.world);

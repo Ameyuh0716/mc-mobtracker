@@ -245,14 +245,14 @@ public class RenderHandler {
 
     /** 经验行：每分钟经验，累计值持续保留，只有 /expclear 与每服务器首次进服才清零 */
     private int drawXpLine(Minecraft mc, int y) {
-        boolean fresh = XpMeter.isFresh();
-        String value = fresh
-                ? TextFormatting.GREEN + XP_FMT.format(XpMeter.getRatePerMinute())
-                : TextFormatting.DARK_GRAY + "无数据";
-        String line = TextFormatting.GRAY + "每分钟经验: " + value;
-        if (fresh) {
-            line += TextFormatting.GREEN + "  (+" + XpMeter.getLastGain() + ")";
+        if (!XpMeter.isFresh()) {
+            // 空数据用 0xAAAAAA：0x555555 在洞穴/夜晚几乎看不见，首次进服会像「mod 坏了」
+            mc.fontRenderer.drawStringWithShadow("每分钟经验: 无数据", 8, y, 0xAAAAAA);
+            return y + 11;
         }
+        String line = TextFormatting.GRAY + "每分钟经验: "
+                + TextFormatting.GREEN + XP_FMT.format(XpMeter.getRatePerMinute())
+                + TextFormatting.GREEN + "  (+" + XpMeter.getLastGain() + ")";
         mc.fontRenderer.drawStringWithShadow(line, 8, y, 0xFFFFFF);
         return y + 11;
     }
@@ -267,8 +267,8 @@ public class RenderHandler {
      */
     private int drawDamageLine(Minecraft mc, int y) {
         if (!DamageMeter.isFresh()) {
-            // 与经验行「无数据」一致的深灰
-            mc.fontRenderer.drawStringWithShadow("每秒钟伤害: 无数据", 8, y, 0x555555);
+            // 同经验行：空数据用 0xAAAAAA
+            mc.fontRenderer.drawStringWithShadow("每秒钟伤害: 无数据", 8, y, 0xAAAAAA);
             return y + 11;
         }
         String line = "每秒钟伤害: " + DPS_FMT.format(DamageMeter.getDamagePerSecond())
