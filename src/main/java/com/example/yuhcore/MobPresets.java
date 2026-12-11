@@ -26,6 +26,11 @@ import java.util.Locale;
  *
  * 与 Config 的关系：方案只是「一组值的快照」，应用方案 = 把值写回 Config 静态字段，
  * 真正落盘仍然走 Config.save()，这样配置界面的「取消」还能整体回滚。
+ *
+ * 多开同步：同一台电脑开两个客户端时，两边共用这个文件。每个客户端 tick 会比对文件的
+ * mtime/长度（1 秒节流），发现被别的进程改过就重读列表，并靠 {@link #version()} 通知界面刷新；
+ * 改写之前也会先合并，避免「A 存的方案被 B 的保存覆盖掉」。
+ * 注意只同步「方案列表」，不会把别的进程点过的「应用」结果写进这边的 Config。
  */
 public final class MobPresets {
     private MobPresets() {
@@ -37,6 +42,9 @@ public final class MobPresets {
     private static final String HEADER = "# mobtracker-presets v1";
     private static final String SEP = "\t";
 
+    /** 多开客户端时检查方案文件有没有被别的进程改过，最长多少毫秒看一次 */
+    private static final long CHECK_INTERVAL_MS = 1000L;
+
     /** file 字段会被 Forge 用来显示「Config 目录」，这个不能用 static final，见 init 注释 */
     private static File storageDir = null;
 
@@ -47,6 +55,19 @@ public final class MobPresets {
 
     /** 配置里的 mobCategory 是否已被用户手动改过；改过后同步方案不再覆盖它 */
     private static boolean categoryDirty = false;
+
+    /** 每次列表变动（本地保存 / 读到别的进程的改动）都 +1，界面靠它判断要不要刷新自己 */
+    private static int version = 0;
+
+    /** 上一次检查文件的时间戳，用来做 1 秒节流 */
+    private static long lastCheckMs = 0L;
+
+    /** 上一次见到的文件状态（mtime + 长度）。两个都比，避免某些文件系统 mtime 精度不够 */
+    private static long observedModified = Long.MIN_VALUE;
+    private static long observedLength = Long.MIN_VALUE;
+
+    /** 有别的客户端改过方案文件、而界面还没提示过 */
+    private static boolean externalPending = false;
 
     /** 一行方案数据 */
     public static final class Preset {
@@ -115,7 +136,9 @@ public final class MobPresets {
         current = "";
         categoryDirty = false;
         File f = file();
+        noteFileState(f);
         if (!f.isFile()) {
+            version++;
             return;
         }
         BufferedReader reader = null;
@@ -164,6 +187,7 @@ public final class MobPresets {
                 }
             }
         }
+        version++;
     }
 
     /** 写回方案文件。方案列表的变动（新建/改名/删除/覆盖）都在这里落盘 */
@@ -192,6 +216,71 @@ public final class MobPresets {
                 }
             }
         }
+        // 记下自己刚写的状态，免得下一次轮询把自己的写入当成「别的进程改的」
+        noteFileState(f);
+        version++;
+    }
+
+    /* ================= 多开同步 ================= */
+
+    /** 方案列表版本号。界面缓存它，变了就重建自己的列表/按钮 */
+    public static int version() {
+        return version;
+    }
+
+    /** 读一次就清：是否有「别的客户端改了方案」这件事还没提示过 */
+    public static boolean consumeExternalChange() {
+        boolean pending = externalPending;
+        externalPending = false;
+        return pending;
+    }
+
+    /**
+     * 每个客户端 tick 调一次（内部 1 秒节流）：把文件状态和上次见到的比一比，
+     * 变了就重新读盘，让多开的另一个客户端存/改名/删除的方案立刻出现在这边。
+     *
+     * 只同步「方案列表」，绝不动 Config 里的当前配置 —— 另一个进程点了「应用」不该
+     * 把这边正在用的白名单悄悄换掉，那属于越权。
+     */
+    public static void pollExternalChanges() {
+        pollExternalChanges(false);
+    }
+
+    private static void pollExternalChanges(boolean force) {
+        if (storageDir == null) {
+            return; // init 之前什么都不做
+        }
+        long now = System.currentTimeMillis();
+        if (!force && now - lastCheckMs < CHECK_INTERVAL_MS) {
+            return;
+        }
+        File f = file();
+        long mod = f.isFile() ? f.lastModified() : Long.MIN_VALUE;
+        long len = f.isFile() ? f.length() : Long.MIN_VALUE;
+        if (mod == observedModified && len == observedLength) {
+            lastCheckMs = now;
+            return;
+        }
+        // 别的进程改过（或被删了）：重读，但把「当前方案名」按名字带过去，
+        // 免得列表一刷新就把「正在用哪个方案」的选中状态丢了
+        String keepName = current;
+        boolean keepCategoryDirty = categoryDirty;
+        load();
+        categoryDirty = keepCategoryDirty;
+        if (keepName != null && !keepName.isEmpty() && indexOf(keepName) >= 0) {
+            current = keepName;
+        }
+        // 内容若被别的进程改掉，这边工作区就对不上了，如实降级成「未保存的改动」
+        syncCurrent();
+        externalPending = true;
+        lastCheckMs = System.currentTimeMillis();
+    }
+
+    /** 记下文件当前状态，作为下一次轮询的比较基准 */
+    private static void noteFileState(File f) {
+        observedModified = (f != null && f.isFile()) ? f.lastModified() : Long.MIN_VALUE;
+        observedLength = (f != null && f.isFile()) ? f.length() : Long.MIN_VALUE;
+        lastCheckMs = System.currentTimeMillis();
     }
 
     /* ================= 增删改 ================= */
@@ -219,6 +308,8 @@ public final class MobPresets {
      * @return 新建出来的方案
      */
     public static Preset create(String name, String whitelist, int category, int maxTargets) {
+        // 先合并别的客户端刚存的方案，否则这次保存会把它覆盖掉
+        pollExternalChanges(true);
         String finalName = (name == null ? "" : name.trim());
         if (finalName.isEmpty() || nameTaken(finalName, -1)) {
             finalName = uniqueName(finalName.isEmpty() ? "新方案" : finalName);
@@ -232,7 +323,8 @@ public final class MobPresets {
 
     /** 用当前白名单覆盖已有方案的内容（名字、位置不变） */
     public static void overwrite(int index, String whitelist, int category, int maxTargets) {
-        Preset preset = get(index);
+        int fresh = resolveForMutation(index);
+        Preset preset = get(fresh);
         if (preset == null) {
             return;
         }
@@ -248,12 +340,13 @@ public final class MobPresets {
      * @return 改名成功返回 true
      */
     public static boolean rename(int index, String newName) {
-        Preset preset = get(index);
+        int fresh = resolveForMutation(index);
+        Preset preset = get(fresh);
         if (preset == null) {
             return false;
         }
         String trimmed = sanitize(newName == null ? "" : newName.trim());
-        if (trimmed.isEmpty() || nameTaken(trimmed, index)) {
+        if (trimmed.isEmpty() || nameTaken(trimmed, fresh)) {
             return false;
         }
         boolean wasCurrent = preset.name.equals(current);
@@ -266,14 +359,15 @@ public final class MobPresets {
     }
 
     public static void delete(int index) {
-        Preset preset = get(index);
+        int fresh = resolveForMutation(index);
+        Preset preset = get(fresh);
         if (preset == null) {
             return;
         }
         if (preset.name.equals(current)) {
             current = "";
         }
-        PRESETS.remove(index);
+        PRESETS.remove(fresh);
         save();
     }
 
@@ -284,7 +378,8 @@ public final class MobPresets {
      * 只改内存，落盘交给配置界面的「保存并关闭」；方案界面里直接切换时由调用方再 Config.save()。
      */
     public static void apply(int index) {
-        Preset preset = get(index);
+        int fresh = resolveForMutation(index);
+        Preset preset = get(fresh);
         if (preset == null) {
             return;
         }
@@ -296,6 +391,21 @@ public final class MobPresets {
         }
         current = preset.name;
         categoryDirty = false;
+    }
+
+    /**
+     * 改写方案之前先做两件事：把别的客户端的改动合并进来，再按名字重新定位下标。
+     * 界面上记的下标在多开同步之后可能已经错位，直接拿它改会改错/删错方案。
+     */
+    private static int resolveForMutation(int index) {
+        Preset preset = get(index);
+        if (preset == null) {
+            pollExternalChanges(true);
+            return -1;
+        }
+        String name = preset.name;
+        pollExternalChanges(true);
+        return indexOf(name);
     }
 
     /**

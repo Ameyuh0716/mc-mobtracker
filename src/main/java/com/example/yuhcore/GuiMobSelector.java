@@ -67,6 +67,9 @@ public class GuiMobSelector extends GuiScreen {
     private GuiButton preset3Btn;
     private GuiButton presetMoreBtn;
 
+    /** 上一次见到的方案列表版本，用来发现「别的客户端改了方案」并重建方案条 */
+    private int presetShownVersion = -1;
+
     /** 全部可选生物（id 字符串，如 minecraft:cow） */
     private final List<String> allEntities = new ArrayList<String>();
     /** 过滤后的生物 */
@@ -147,6 +150,22 @@ public class GuiMobSelector extends GuiScreen {
         this.buttonList.add(clearBtn);
 
         buildPresetBar(cx);
+        presetShownVersion = MobPresets.version();
+    }
+
+    /** 另一个客户端改过方案：只重建方案条，不动已选的生物（那属于用户当前操作） */
+    private void refreshPresetBarIfChanged() {
+        if (presetShownVersion == MobPresets.version()) {
+            return;
+        }
+        presetShownVersion = MobPresets.version();
+        for (int i = this.buttonList.size() - 1; i >= 0; i--) {
+            int id = this.buttonList.get(i).id;
+            if (id >= PRESET_BTN_ID_BASE && id <= PRESET_BTN_ID_BASE + PRESET_BTNS_MAX) {
+                this.buttonList.remove(i);
+            }
+        }
+        buildPresetBar(this.width / 2);
     }
 
     /**
@@ -276,6 +295,7 @@ public class GuiMobSelector extends GuiScreen {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+        refreshPresetBarIfChanged();
         this.drawDefaultBackground();
         this.drawCenteredString(this.fontRenderer,
                 TextFormatting.GOLD + "选择要追踪的生物", this.width / 2, TITLE_Y, 0xFFFFFF);

@@ -42,6 +42,9 @@ public class GuiConfigScreen extends GuiScreen {
     private GuiButton saveBtn;
     private GuiButton cancelBtn;
 
+    /** 上一次见到的方案列表版本，用来发现「别的客户端改了方案」并刷新按钮文案 */
+    private int presetShownVersion = -1;
+
     private static final String[] COLORS = {
             "青色", "红色", "绿色", "黄色", "洋红", "白色"
     };
@@ -93,6 +96,7 @@ public class GuiConfigScreen extends GuiScreen {
         // 所以进方案界面前要先保存草稿（见下面 case 17），否则返回时会被 initGui 冲掉。
         presetBtn = new GuiButton(17, cx - 150, y, 300, 20, presetLabel());
         this.buttonList.add(presetBtn);
+        presetShownVersion = MobPresets.version();
         y += 28;
 
         boxBtn = new GuiButton(3, cx - 150, y, 145, 20,
@@ -316,6 +320,14 @@ public class GuiConfigScreen extends GuiScreen {
 
     @Override
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+        // 多开同步：另一个客户端存/改名/删除方案后，这一行摘要要跟着变
+        if (presetShownVersion != MobPresets.version()) {
+            presetShownVersion = MobPresets.version();
+            MobPresets.syncCurrent();
+            if (presetBtn != null) {
+                presetBtn.displayString = presetLabel();
+            }
+        }
         this.drawDefaultBackground();
         this.drawCenteredString(this.fontRenderer, "YuhCore 配置", this.width / 2, 16, 0xFFFFFF);
         this.drawCenteredString(this.fontRenderer,

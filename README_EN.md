@@ -16,13 +16,13 @@ and an auto clicker.
 **Client-only.** It sends no chat commands and the server does not need to be modified.
 The clicker prints nothing to chat — its state lives in the HUD only.
 
-> **Current version: `2.1.1`** — 2.0.0 merged `MobTracker` and `AutoClick`; 2.1.1 fixes the
-> permanently inflated XP-per-minute after joining / reconnecting. The version is 2.1.1 rather than
-> 2.1.0 because two jars with different contents must never share a version number.
+> **Current version: `2.1.2`** — 2.0.0 merged `MobTracker` and `AutoClick`; 2.1.1 fixed the
+> permanently inflated XP-per-minute after joining / reconnecting; 2.1.2 fixes the preset module
+> (multi-instance sync, clear selection/apply indicators, rename no longer requires applying first).
 
 | Item | Value |
 |---|---|
-| Version | 2.1.1 |
+| Version | 2.1.2 |
 | Minecraft | 1.12.2 |
 | Loader | Forge 14.23.5.2854 / 2860 |
 | Side | Client only |
@@ -86,7 +86,7 @@ so the XP re-synced on join cannot push the rate up. XP deltas are accumulated *
    `[雨模组][连点器]AutoClick-*.jar` from `mods/`. YuhCore's modid is `yuhcore`;
    leaving the old MobTracker in place makes Forge abort with a duplicate-mod error, and leaving
    AutoClick in place gives you two keybind sets and two HUDs.
-2. Drop `YuhCore-2.1.1.jar` into `mods/`.
+2. Drop `YuhCore-2.1.2.jar` into `mods/`.
 3. Launch the game and check that all 7 keys are localized in Chinese under Controls.
 
 ## Configuration
@@ -103,7 +103,8 @@ On first launch the mod migrates automatically:
 - migration failures never block startup: they log a WARN and fall back to defaults.
 
 Mob presets still live in `config/mobtracker-presets.json` — renaming it would silently lose
-existing presets, so it keeps the historical name.
+existing presets, so it keeps the historical name. Multiple clients share this file and sync the
+preset list automatically within a second (see the v2.1.2 changelog).
 
 | Section | Contents |
 |---|---|
@@ -127,12 +128,27 @@ mod passes a prebuilt predicate straight to its A\*. Otherwise it falls back to 
 ## Building from source
 
 ```bash
-JAVA_HOME=<jdk8 path> ./gradlew clean build   # -> build/libs/[雨模组][雨核]YuhCore-2.1.1.jar
-JAVA_HOME=<jdk8 path> ./gradlew distJar       # release: build/dist/YuhCore-2.1.1.jar (ASCII name)
+JAVA_HOME=<jdk8 path> ./gradlew clean build   # -> build/libs/[雨模组][雨核]YuhCore-2.1.2.jar
+JAVA_HOME=<jdk8 path> ./gradlew distJar       # release: build/dist/YuhCore-2.1.2.jar (ASCII name)
 ```
 
 `compileJava` is not a deliverable: use `build` (it runs reobfJar), otherwise the jar keeps MCP
 names and the game dies with `NoSuchMethodError`.
+
+## v2.1.2 changelog
+
+- Multi-instance sync for presets: with two clients running on the same machine, presets created /
+  renamed / deleted in client A show up in client B within a second (file mtime + size compared, 1s
+  throttle). Writes merge the other instance's changes first, so a freshly saved preset no longer gets
+  overwritten by the other client's next save. Only the preset list is synced — "Apply" in another
+  client never rewrites this client's active config;
+- Preset screen indicators: the applied preset shows a gold `●` with green text and a left bar; the
+  selected-but-not-applied row shows a yellow `▸` with yellow text and a left bar. Applying flashes a
+  green frame on that row and prints a `✔ applied` receipt at the bottom;
+- Fixed the rename bug: "rename" used to create a brand-new preset from the current working area,
+  which is why you had to apply a preset before renaming it. Rename now only changes the name;
+- The receipt line moved above the Back button so it is no longer covered, and naming errors
+  (duplicate / empty name) are visible.
 
 ## v2.1.1 changelog
 

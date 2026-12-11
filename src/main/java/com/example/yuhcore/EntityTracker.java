@@ -65,6 +65,9 @@ public class EntityTracker {
             return;
         }
 
+        // 多开同步：另一个客户端改过方案文件就让这边跟上（内部 1 秒节流，很便宜）
+        MobPresets.pollExternalChanges();
+
         EntityPlayer player = Minecraft.getMinecraft().player;
         if (player == null || player.world == null) {
             tracked.clear();
