@@ -15,7 +15,7 @@ public class ExpClearCommand extends CommandBase {
 
     @Override
     public String getUsage(ICommandSender sender) {
-        return "/expclear  清零每分钟经验与每秒伤害统计";
+        return "/expclear  清零每分钟经验统计";
     }
 
     @Override
@@ -30,10 +30,9 @@ public class ExpClearCommand extends CommandBase {
 
     @Override
     public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
-        // 一个命令清两类统计：不额外提供 /dmgclear（用户少记一个命令）
+        // 只清统计数值，绝不触碰人物真实经验（命令名容易被 /clear 的肌肉记忆误解）
         XpMeter.reset();
-        DamageMeter.reset();
         sender.sendMessage(new TextComponentString(
-                "\u00A7a[YuhCore] \u00A7r经验与伤害统计已清零（不影响人物真实等级/经验）"));
+                "\u00A7a[YuhCore] \u00A7r经验统计已清零（不影响人物真实等级/经验）"));
     }
 }

@@ -20,7 +20,7 @@ import java.util.Locale;
  *    「重新灌入的几千经验」污染成永久偏高的 phantom delta；
  * 3. 每个服务器/单人存档首次进服自动清零一次（见 {@link #handleSessionStart(Minecraft)}）。
  *
- * 唯一的手动清零入口仍是 /expclear（{@link #reset()}，同时清 {@link DamageMeter}）。
+ * 唯一的手动清零入口仍是 /expclear（{@link #reset()}，清零经验统计）。
  */
 public class XpMeter {
 
@@ -85,7 +85,7 @@ public class XpMeter {
         return hasData;
     }
 
-    /** 唯一的清零入口：/expclear（同时清 {@link DamageMeter}）。 */
+    /** 唯一的清零入口：/expclear。 */
     public static void reset() {
         trackedKey = null;
         activeMs = 0L;
@@ -198,7 +198,6 @@ public class XpMeter {
             return;
         }
         reset();
-        DamageMeter.reset();
         Config.markJoined(key);
     }
 

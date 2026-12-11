@@ -61,22 +61,7 @@ public class Config {
     public static boolean showHud = true;
     public static boolean xpHud = true;
 
-    /* 是否在 HUD 上显示「每秒伤害」行（2.1.0 新增） */
-    public static boolean dmgHud = true;
-
-    /* 每秒伤害行的颜色 0xRRGGBB，默认 0xAA0000（深红，对应 §4） */
-    public static int dmgHudColor = 0xAA0000;
-
-    /* 伤害归属口径：0=严格（准星 + 攻击键/弓）  1=战斗窗口（交战期间附近掉血都算自己的） */
-    public static int dmgAttributionMode = 1;
-
-    /* 战斗窗口时长（tick）：默认 100 = 5 秒 */
-    public static int dmgCombatWindowTicks = 100;
-
-    /* 战斗窗口生效半径（格）：窗口内只有这个距离内的掉血才算自己的 */
-    public static double dmgCombatRange = 24.0D;
-
-    /* 每个服务器 / 单人存档首次进服时是否自动清零经验与伤害统计（2.1.0 新增） */
+    /* 每个服务器 / 单人存档首次进服时是否自动清零经验统计 */
     public static boolean autoClearOnJoin = true;
 
     /**
@@ -277,39 +262,8 @@ public class Config {
         xpHud = config.get(CAT, "xpHud", true,
                 "Show the XP-per-minute line on the HUD").getBoolean();
 
-        dmgHud = config.get(CAT, "dmgHud", true,
-                "Show the damage-per-second line on the HUD").getBoolean();
-
-        dmgHudColor = config.get(CAT, "dmgHudColor", 0xAA0000,
-                "Damage-per-second line color in 0xRRGGBB format", 0, 0xFFFFFF).getInt();
-
-        dmgAttributionMode = config.get(CAT, "dmgAttributionMode", 1,
-                "Damage attribution: 0=strict (crosshair + attack/bow), 1=combat window",
-                0, 1).getInt();
-        if (dmgAttributionMode < 0 || dmgAttributionMode > 1) {
-            dmgAttributionMode = 1;
-        }
-
-        dmgCombatWindowTicks = config.get(CAT, "dmgCombatWindowTicks", 100,
-                "Combat window length in ticks (20 ticks = 1 second)", 20, 600).getInt();
-        if (dmgCombatWindowTicks < 20) {
-            dmgCombatWindowTicks = 20;
-        }
-        if (dmgCombatWindowTicks > 600) {
-            dmgCombatWindowTicks = 600;
-        }
-
-        dmgCombatRange = config.get(CAT, "dmgCombatRange", 24.0D,
-                "Combat window radius in blocks", 4.0D, 48.0D).getDouble(24.0D);
-        if (dmgCombatRange < 4.0D) {
-            dmgCombatRange = 4.0D;
-        }
-        if (dmgCombatRange > 48.0D) {
-            dmgCombatRange = 48.0D;
-        }
-
         autoClearOnJoin = config.get(CAT, "autoClearOnJoin", true,
-                "Reset the XP and damage stats on the first join of each server / world").getBoolean();
+                "Reset the XP stats on the first join of each server / world").getBoolean();
 
         // 已自动清零过的服务器 key 列表：逗号分隔，忽略空项（split 会把 "" 拆成 [""]）
         String joinedCsv = config.get(CAT, "xpJoinedServers", "",
@@ -390,12 +344,7 @@ public class Config {
         config.get(CAT, "renderLine", true).set(renderLine);
         config.get(CAT, "showHud", true).set(showHud);
         config.get(CAT, "xpHud", true).set(xpHud);
-        // 2.1.0 新增的三项 + 已清零服务器列表：漏写这几行，GUI 点保存时会被静默抹回默认值
-        config.get(CAT, "dmgHud", true).set(dmgHud);
-        config.get(CAT, "dmgHudColor", 0xAA0000).set(dmgHudColor);
-        config.get(CAT, "dmgAttributionMode", 1).set(dmgAttributionMode);
-        config.get(CAT, "dmgCombatWindowTicks", 100).set(dmgCombatWindowTicks);
-        config.get(CAT, "dmgCombatRange", 24.0D).set(dmgCombatRange);
+        // 2.1.0 新增两项（进服自动清零 + 已清列表）：漏写会被 GUI 点保存时静默抹回默认值
         config.get(CAT, "autoClearOnJoin", true).set(autoClearOnJoin);
         config.get(CAT, "xpJoinedServers", "").set(String.join(",", joinedServers));
         config.get(CAT, "hudNameColors", true).set(hudNameColors);
