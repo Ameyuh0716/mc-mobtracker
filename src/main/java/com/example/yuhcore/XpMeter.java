@@ -150,11 +150,14 @@ public class XpMeter {
         // 有符号累加、下限 0：只加不减会让「死亡掉级后重新练回来」「服务器插件重置等级」
         // 这几千点被重复记账，是「永久虚高」的另一半根，光靠进服预热治不到。
         windowXp = Math.max(0L, windowXp + delta);
+        // lastGain 无条件（有符号）赋值：掉级时分子已归零，括号里还挂着上次的 (+7) 会自相矛盾
+        lastGain = delta;
         if (delta > 0L) {
-            // 最近一次净获得仍只记正向增量（掉级不要把 (+N) 变成 (-N)，那不是「获得」）
-            lastGain = delta;
             hasData = true;
         }
+        // 立刻刷新一次，避免清零后第一秒显示「0.00（+8）」这种观感 bug；
+        // 1000ms 节流只保留给空闲时的自然衰减。
+        refreshRate();
 
         if (paused || lastSampleNanos == 0L) {
             // 暂停期间分母冻结，但基准照推，避免解除暂停的那一 tick 被灌进一大段时长
@@ -201,21 +204,26 @@ public class XpMeter {
 
     /**
      * 会话 key：
-     * "srv:&lt;服务器 host（不含端口）小写&gt;" 或 "sp:&lt;存档文件夹名&gt;"。
+     * "sp:&lt;存档文件夹名&gt;" 或 "srv:&lt;服务器 host（不含端口）小写&gt;"。
      *
-     * 只看 host、丢掉端口：BC / Velocity 群组服大厅 :25565 → 游戏服 :25566，
+     * **单人分支必须排前面**：{@code Minecraft.currentServerData} 只在
+     * {@code GuiConnecting} 调 {@code setServerData} 时写入，{@code loadWorld()} 不会清它 ——
+     * 「进过 A 服 → 回主菜单 → 开单人存档」时它仍然非 null，先判联网就会把存档算成 srv:A，
+     * 该存档永远等不到首次清零，还会和 A 服共用标记。
+     *
+     * 联网 key 只看 host、丢掉端口：BC / Velocity 群组服大厅 :25565 → 游戏服 :25566，
      * 带端口会让每跳一次子服就判成「新服务器」→ 反复自动清零，统计永远停在 0.x。
      * 也不能用全局布尔 —— 换第二个服时同样需要「首次清零」。
      */
     private static String serverKey(Minecraft mc) {
-        if (mc.getCurrentServerData() != null) {
-            return "srv:" + normalizeHost(mc.getCurrentServerData().serverIP);
-        }
         if (mc.getIntegratedServer() != null) {
             String folder = mc.getIntegratedServer().getFolderName();
             if (folder != null && !folder.isEmpty()) {
                 return "sp:" + folder;
             }
+        }
+        if (mc.getCurrentServerData() != null) {
+            return "srv:" + normalizeHost(mc.getCurrentServerData().serverIP);
         }
         return "sp:unknown";
     }

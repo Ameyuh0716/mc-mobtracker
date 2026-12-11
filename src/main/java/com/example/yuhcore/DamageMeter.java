@@ -41,8 +41,12 @@ public class DamageMeter {
     private static final long MAX_TICK_GAP_MS = 5000L;
     /** 进服预热窗口：3 秒。这段时间只对齐基准，既不计时也不计伤 */
     private static final int WARMUP_TICKS = 60;
-    /** 伤害归属窗口：3 tick ≈ 150ms */
-    private static final int ATTRIBUTION_WINDOW_TICKS = 3;
+    /**
+     * 伤害归属窗口：5 tick ≈ 250ms。
+     * 链路是「打标 → 发包 → 服务端结算 → 元数据包回来 → 客户端读到血量变化」，约 1 + RTT/50 tick，
+     * RTT ≥ 100ms 时差值就到 3，窗口卡 3 会把单次手动点击判掉。连点器/持续左键每 tick 重写标记，不受影响。
+     */
+    private static final int ATTRIBUTION_WINDOW_TICKS = 5;
     /**
      * 弓箭归属的等效窗口：60 tick（箭矢飞行 + 命中延迟）。
      * attackTick 里存的是「到期 tick」，所以这里直接写 tickCounter + 60，判定与清理只比大小。
@@ -50,7 +54,7 @@ public class DamageMeter {
     private static final int BOW_WINDOW_TICKS = 60;
     /** 小于这个值的血量变化视为抖动 / 浮点噪声 */
     private static final double MIN_DAMAGE = 0.001D;
-    /** 只统计 32 格内的实体：再远就不可能是自己打的 */
+    /** 只统计 32 格内的实体：再远就不可能是自己打的（有未过期归属的除外，见 sampleHealth） */
     private static final double MAX_RANGE_SQ = 32.0D * 32.0D;
 
     /** 在线活跃毫秒数（仅在对局内推进，下线/切服期间冻结） */
@@ -194,14 +198,25 @@ public class DamageMeter {
         boolean attackHeld = mc.gameSettings != null && mc.gameSettings.keyBindAttack != null
                 && mc.gameSettings.keyBindAttack.isKeyDown();
         if (attackHeld) {
-            attackTick.put(target.getEntityId(), tickCounter + ATTRIBUTION_WINDOW_TICKS);
+            markAttack(target.getEntityId(), tickCounter + ATTRIBUTION_WINDOW_TICKS);
         }
         // 弓：箭矢飞行 + 命中延迟，窗口放宽到 60 tick（只认「准星 + 左键」的话弓手 DPS≈0）。
-        // 必须 !attackHeld：同一 tick 又按左键又拉弓时保留左键的 3 tick 短窗口，
+        // 必须 !attackHeld：同一 tick 又按左键又拉弓时保留左键的短窗口，
         // 否则 60 tick 的长窗口会把这段期间别人打的血量也一并算进来。
         if (!attackHeld && target instanceof EntityLivingBase && isBowing(mc, player)) {
-            attackTick.put(target.getEntityId(), tickCounter + BOW_WINDOW_TICKS);
+            markAttack(target.getEntityId(), tickCounter + BOW_WINDOW_TICKS);
         }
+    }
+
+    /**
+     * 到期 tick 合并：取较大值，{@code Math.max} 不会把已有的长窗口（弓/上一 tick 的标记）顶短。
+     * fastutil 的 Int2IntOpenHashMap 没有 getOrDefault，自己判 containsKey。
+     */
+    private static void markAttack(int entityId, int expireTick) {
+        int merged = attackTick.containsKey(entityId)
+                ? Math.max(attackTick.get(entityId), expireTick)
+                : expireTick;
+        attackTick.put(entityId, merged);
     }
 
     private static boolean isBowing(Minecraft mc, EntityPlayer player) {
@@ -230,7 +245,7 @@ public class DamageMeter {
                 || !event.getEntityPlayer().world.isRemote) {
             return;
         }
-        attackTick.put(target.getEntityId(), tickCounter + ATTRIBUTION_WINDOW_TICKS);
+        markAttack(target.getEntityId(), tickCounter + ATTRIBUTION_WINDOW_TICKS);
     }
 
     private static void sampleHealth(Minecraft mc, EntityPlayer player, boolean warmup) {
@@ -245,7 +260,12 @@ public class DamageMeter {
                 continue;
             }
             if (e.getDistanceSq(player) > MAX_RANGE_SQ) {
-                continue;
+                // 32 格外的普通实体不采样；但弓能打 30 格以上且箭矢有飞行延迟，
+                // 若该 id 还挂着未过期的归属标记，就照常采样（否则远距离那一箭整段丢失）。
+                if (!attackTick.containsKey(e.getEntityId())
+                        || tickCounter > attackTick.get(e.getEntityId())) {
+                    continue;
+                }
             }
             EntityLivingBase living = (EntityLivingBase) e;
             int id = e.getEntityId();
@@ -284,6 +304,9 @@ public class DamageMeter {
             totalDamage += delta;
             lastHitDamage = delta;
             hasData = true;
+            // 立刻刷新一次，避免清零后第一秒显示「0.00（+8）」这种观感 bug；
+            // 1000ms 节流只保留给空闲时的自然衰减。
+            refreshDps();
         }
 
         pruneEntities(mc.world, warmup);
@@ -333,6 +356,7 @@ public class DamageMeter {
                     totalDamage += remain;
                     lastHitDamage = remain;
                     hasData = true;
+                    refreshDps();
                 }
             }
             lastHp.remove(id);

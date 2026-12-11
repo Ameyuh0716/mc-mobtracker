@@ -196,7 +196,7 @@ public class RenderHandler {
 
             // 诊断：白名单模式下没匹配到任何目标时，列出附近扫到的生物，方便排查名字问题
             if (Config.mobCategory == 3 && EntityTracker.tracked.isEmpty()
-                    && !EntityTracker.nearbyNames.isEmpty()) {
+                    && !EntityTracker.nearbyNames.isEmpty() && y <= maxY) {
                 y += 4;
                 mc.fontRenderer.drawStringWithShadow(
                         TextFormatting.YELLOW + "[诊断] 附近有 " + EntityTracker.nearbyNames.size()
@@ -251,8 +251,13 @@ public class RenderHandler {
             return y + 11;
         }
         String line = TextFormatting.GRAY + "每分钟经验: "
-                + TextFormatting.GREEN + XP_FMT.format(XpMeter.getRatePerMinute())
-                + TextFormatting.GREEN + "  (+" + XpMeter.getLastGain() + ")";
+                + TextFormatting.GREEN + XP_FMT.format(XpMeter.getRatePerMinute());
+        // 括号按符号渲染：掉级时分子归零，还挂着 (+7) 会自相矛盾；负数显示成 (-30) 才是诚实的
+        long gain = XpMeter.getLastGain();
+        if (gain != 0L) {
+            line += (gain > 0L ? TextFormatting.GREEN : TextFormatting.RED)
+                    + "  (" + (gain > 0L ? "+" : "") + gain + ")";
+        }
         mc.fontRenderer.drawStringWithShadow(line, 8, y, 0xFFFFFF);
         return y + 11;
     }
