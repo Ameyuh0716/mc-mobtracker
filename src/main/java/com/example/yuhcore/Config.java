@@ -8,7 +8,9 @@ import java.io.File;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -39,8 +41,7 @@ public class Config {
     private static final String DEFAULT_INTERVALS = "10,20,40,100,200";
 
     /** 旧连点器配置的临时载体：load() 会用默认值覆盖内存字段，所以必须先读、后应用 */
-    private static String pendingTicks;
-    private static int pendingIndex = -1;
+    private static double pendingSeconds;
     private static boolean pendingHud;
 
     /* 锚点半径（格）：锚点模式开启时以锚点为中心搜怪；关闭时仍以玩家为中心 */
@@ -100,12 +101,24 @@ public class Config {
     /* 回到锚点多少格算到达（仅在配置文件里可调） */
     public static double anchorReturnDistance = 2.5D;
 
-    /* ---- 连点器（原 autoclick.cfg 的三项）---- */
+    /* ---- 连点器 ---- */
 
-    /* 点击间隔候选，逗号分隔，单位 tick */
+    /**
+     * 连点间隔（秒），0.1~300.0，落盘一位小数（键 clicker.intervalSeconds）。
+     * 内部由 Clicker 换算成 tick（0.1s = 2 tick）；配置里存秒是为了让人能直读。
+     */
+    public static double clickIntervalSeconds = 1.0D;
+
+    /* 点击模式：0=关 1=左键 2=右键 3=双击（左→隔1tick→右）4=长按右键。顺序即 HUD 文案顺序，别重排 */
+    public static int clickMode = 0;
+
+    /**
+     * 旧的「候选档位 CSV + 当前下标」：**只作为迁移读取源**，不再写回。
+     * save() 里刻意不写这两个键，否则用户已经换算好的秒数会被旧档位又盖回去。
+     */
     public static String clickIntervalTicks = DEFAULT_INTERVALS;
-    /* 当前选中的间隔下标 */
     public static int clickIntervalIndex = 1;
+
     /* 是否在 HUD 上显示连点器状态行 */
     public static boolean clickerShowHud = true;
 
@@ -136,16 +149,13 @@ public class Config {
         // load() 刚把 clicker 段读成默认值，这里再把迁移来的旧值盖回去并落盘。
         // 只在「首次建账」时应用：autoclick.cfg 我们刻意不删，无条件读会让用户每次启动都被旧值覆盖。
         boolean clickerMigrated = false;
-        if (freshConfig && pendingIndex >= 0) {
-            if (pendingTicks != null) {
-                clickIntervalTicks = pendingTicks;
-            }
-            clickIntervalIndex = pendingIndex;
+        if (freshConfig && pendingSeconds > 0.0D) {
+            clickIntervalSeconds = clampSeconds(pendingSeconds);
             clickerShowHud = pendingHud;
             save();
             clickerMigrated = true;
-            LOG.info("[YuhCore] 已迁移连点器设置：间隔=" + clickIntervalTicks
-                    + " 下标=" + clickIntervalIndex + " HUD=" + clickerShowHud);
+            LOG.info("[YuhCore] 已迁移连点器设置：间隔=" + clickIntervalSeconds
+                    + "s HUD=" + clickerShowHud);
         }
         if (fileMigrated || clickerMigrated) {
             writeMarker(marker);
@@ -200,8 +210,9 @@ public class Config {
     }
 
     /**
-     * 旧连点器的三项只在内存里读，绝不 save（旧文件保持原样，回退旧 jar 时仍然可用）。
-     * 读到的值先放在 pending* 字段里，等 load() 之后再覆盖，避免被默认值冲掉。
+     * 旧连点器的两项只在内存里读，绝不 save（旧文件保持原样，回退旧 jar 时仍然可用）。
+     * 旧档位是一个 tick 数组 + 下标，这里按同样的规则取值后换算成秒，交给 pendingSeconds。
+     * 读到的值等 load() 之后再覆盖，避免被默认值冲掉。
      */
     private static void readLegacyClicker(File target) {
         File dir = target.getParentFile();
@@ -215,12 +226,57 @@ public class Config {
         Configuration old = new Configuration(legacy);
         old.load();
         String ticks = old.get(CAT, "intervalTicks", DEFAULT_INTERVALS, "legacy").getString();
-        if (ticks != null && !ticks.trim().isEmpty()) {
-            pendingTicks = ticks;
-        }
-        pendingIndex = old.get(CAT, "intervalIndex", 1,
+        int index = old.get(CAT, "intervalIndex", 1,
                 "Index of the currently selected interval.", 0, 63).getInt();
+        int legacyTicks = pickTickValue(ticks, index);
+        if (legacyTicks > 0) {
+            pendingSeconds = roundSeconds(legacyTicks / 20.0D);
+        }
         pendingHud = old.get(CAT, "showHud", true, "legacy").getBoolean();
+    }
+
+    /**
+     * 从旧「逗号分隔的 tick 档位 + 下标」里取值，规则与旧 Clicker.applyConfig 完全一致：
+     * 跳过空项与非正整数、去重、下标越界钳制。取不到返回 -1。
+     */
+    private static int pickTickValue(String csv, int index) {
+        if (csv == null) {
+            return -1;
+        }
+        List<Integer> values = new ArrayList<Integer>();
+        String[] parts = csv.split("[,;\\s]+");
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i];
+            if (part == null || part.isEmpty()) {
+                continue;
+            }
+            try {
+                int value = Integer.parseInt(part.trim());
+                if (value > 0 && !values.contains(value)) {
+                    values.add(value);
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (values.isEmpty()) {
+            return -1;
+        }
+        int safe = index < 0 ? 0 : (index >= values.size() ? values.size() - 1 : index);
+        return values.get(safe);
+    }
+
+    /** 0.1~300.0，四舍五入到一位小数；NaN 视为非法，回落到默认 1.0 */
+    public static double clampSeconds(double seconds) {
+        if (Double.isNaN(seconds)) {
+            return 1.0D;
+        }
+        double value = seconds < 0.1D ? 0.1D : (seconds > 300.0D ? 300.0D : seconds);
+        return roundSeconds(value);
+    }
+
+    /** 统一的一位小数取整（避开 String.format 的区域差异） */
+    public static double roundSeconds(double seconds) {
+        return Math.round(seconds * 10.0D) / 10.0D;
     }
 
     private static void writeMarker(File marker) {
@@ -321,10 +377,36 @@ public class Config {
         }
 
         // ---- 连点器段 ----
+        // 旧档位（CSV + 下标）先读一遍：Forge 的 save() 只写「本次运行 get 过的属性」，
+        // 不读就会把旧键从文件里修剪掉，用户回退旧 jar 时值就没了；同时首次升级要靠它换算秒数。
         clickIntervalTicks = config.get(CAT_CLICK, "intervalTicks", DEFAULT_INTERVALS,
-                "Click intervals in ticks, separated by commas. 20 ticks = 1 second.").getString();
+                "Legacy: intervals in ticks (only read during migration).").getString();
         clickIntervalIndex = config.get(CAT_CLICK, "intervalIndex", 1,
-                "Index of the currently selected interval.", 0, 63).getInt();
+                "Legacy: index of the selected interval (only read during migration).", 0, 63).getInt();
+
+        // 迁移判据只能是「文件里有没有新键」：老用户的 yuhcore-migrated 标记早就写过了，
+        // 拿标记判断会让所有老用户永远不迁移。
+        boolean hasSecondsKey = config.hasKey(CAT_CLICK, "intervalSeconds");
+        double seconds = config.get(CAT_CLICK, "intervalSeconds", 1.0D,
+                "Click interval in seconds (0.1 - 300.0, one decimal). 0.1s = 2 ticks.").getDouble(1.0D);
+        if (!hasSecondsKey) {
+            int legacyTicks = pickTickValue(clickIntervalTicks, clickIntervalIndex);
+            if (legacyTicks > 0) {
+                double converted = roundSeconds(legacyTicks / 20.0D);
+                LOG.info("[YuhCore] 连点间隔迁移：tick=" + legacyTicks + "（档位 "
+                        + clickIntervalIndex + "，旧值 " + clickIntervalTicks + "）→ "
+                        + converted + "s");
+                seconds = converted;
+            }
+        }
+        clickIntervalSeconds = clampSeconds(seconds);
+        config.get(CAT_CLICK, "intervalSeconds", 1.0D).set(clickIntervalSeconds);
+
+        clickMode = config.get(CAT_CLICK, "mode", 0,
+                "Click mode: 0=off, 1=left, 2=right, 3=double (left then right), 4=hold right",
+                0, 4).getInt();
+        config.get(CAT_CLICK, "mode", 0).set(clickMode);
+
         clickerShowHud = config.get(CAT_CLICK, "showHud", true,
                 "Show the clicker status lines in the upper left corner.").getBoolean();
 
@@ -357,18 +439,18 @@ public class Config {
         config.get(CAT, "followFreeLook", 0).set(followFreeLook);
         config.get(CAT, "anchorMode", true).set(anchorMode);
         config.get(CAT, "anchorReturnDistance", 2.5D).set(anchorReturnDistance);
-        // 连点器三项：漏写这三行，配置界面一保存就会被抹回默认值
-        config.get(CAT_CLICK, "intervalTicks", DEFAULT_INTERVALS).set(clickIntervalTicks);
-        config.get(CAT_CLICK, "intervalIndex", 1).set(clickIntervalIndex);
+        // 连点器三项：间隔（秒）+ 模式 + HUD 开关，三个都必须写，漏一行 GUI 一保存就被抹回默认值
+        config.get(CAT_CLICK, "intervalSeconds", 1.0D).set(clickIntervalSeconds);
+        config.get(CAT_CLICK, "mode", 0).set(clickMode);
         config.get(CAT_CLICK, "showHud", true).set(clickerShowHud);
         if (config.hasChanged()) {
             config.save();
         }
     }
 
-    /** 切间隔时只落这一项，避免为了一个下标重写整份配置 */
-    public static void saveClickIntervalIndex() {
-        config.get(CAT_CLICK, "intervalIndex", 1).set(clickIntervalIndex);
+    /** 切模式时只落这一项，避免为一个整数重写整份配置 */
+    public static void saveClickMode() {
+        config.get(CAT_CLICK, "mode", 0).set(clickMode);
         if (config.hasChanged()) {
             config.save();
         }
@@ -380,7 +462,7 @@ public class Config {
     }
 
     /**
-     * 标记已清零并立刻落盘，只写 xpJoinedServers 这一个键（写法同 {@link #saveClickIntervalIndex()}）。
+     * 标记已清零并立刻落盘，只写 xpJoinedServers 这一个键（写法同 {@link #saveClickMode()}）。
      * 未加成功（已存在）时直接返回，避免每次进服都重写配置。
      */
     public static void markJoined(String serverKey) {

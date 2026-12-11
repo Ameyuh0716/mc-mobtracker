@@ -8,14 +8,14 @@ import net.minecraftforge.fml.common.gameevent.InputEvent;
 import org.lwjgl.input.Keyboard;
 
 /**
- * 七个按键，统一挂在 key.categories.yuhcore 一个分类下：
- *   开关追踪 / 打开设置 / 设锚点 + 连点器四个（自动左键、自动右键、长按右键、切换间隔）。
+ * 四个按键，统一挂在 key.categories.yuhcore 一个分类下：
+ *   开关追踪 / 打开设置 / 设锚点 + 连点模式循环。
  *
- * 默认键位刻意取成「甲方 options.txt 里已经在用的那套」（Insert/Home/End、[ ] B ;）：
+ * 默认键位刻意取成「甲方 options.txt 里已经在用的那套」（Insert/Home/End、[ ）：
  * 改 modid 后 Forge 只按已注册的 key 名读 options.txt，旧 key_key.mobtracker.* /
  * key_key.autoclick.* 会整体作废并回落到默认值，所以默认值必须等于现值，升级后手感才不变。
  *
- * 连点器四个键不在这里处理：它们由 {@code clicker.Clicker} 在 ClientTick 里做边沿检测，
+ * 连点这一个键不在这里处理：它由 {@code clicker.Clicker} 在 ClientTick 里做边沿检测，
  * 这样 GUI 打开时也能响应（本模组自己的三个界面除外）。
  *
  * 注意：I18n 键必须是完整字面量，禁止 "key.yuhcore." + name 这类拼接。
@@ -33,30 +33,21 @@ public class KeyBindings {
     public static KeyBinding anchorKey =
             new KeyBinding("key.yuhcore.anchor", Keyboard.KEY_END, "key.categories.yuhcore");
 
-    /** 自动左键 */
-    public static KeyBinding clickLeftKey =
+    /**
+     * 循环切换点击模式（关 → 左键 → 右键 → 双击 → 长按右键 → 关）。
+     *
+     * 2.2.0 把原来「自动左键 / 自动右键 / 长按右键 / 切换间隔」四个键合并成这一个：
+     * 字段名改了（clickLeftKey → clickModeKey），但 **I18n 键名刻意保留 key.yuhcore.click.left**，
+     * 因为 Forge 是按 I18n 键名读写 options.txt 的，改 ID 会让老玩家自定义的键位整体失效。
+     */
+    public static KeyBinding clickModeKey =
             new KeyBinding("key.yuhcore.click.left", Keyboard.KEY_LBRACKET, "key.categories.yuhcore");
-
-    /** 自动右键 */
-    public static KeyBinding clickRightKey =
-            new KeyBinding("key.yuhcore.click.right", Keyboard.KEY_RBRACKET, "key.categories.yuhcore");
-
-    /** 长按右键 */
-    public static KeyBinding clickHoldKey =
-            new KeyBinding("key.yuhcore.click.hold", Keyboard.KEY_B, "key.categories.yuhcore");
-
-    /** 切换点击间隔 */
-    public static KeyBinding clickSpeedKey =
-            new KeyBinding("key.yuhcore.click.speed", Keyboard.KEY_SEMICOLON, "key.categories.yuhcore");
 
     public static void register() {
         ClientRegistry.registerKeyBinding(toggleKey);
         ClientRegistry.registerKeyBinding(configKey);
         ClientRegistry.registerKeyBinding(anchorKey);
-        ClientRegistry.registerKeyBinding(clickLeftKey);
-        ClientRegistry.registerKeyBinding(clickRightKey);
-        ClientRegistry.registerKeyBinding(clickHoldKey);
-        ClientRegistry.registerKeyBinding(clickSpeedKey);
+        ClientRegistry.registerKeyBinding(clickModeKey);
     }
 
     @SubscribeEvent

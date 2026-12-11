@@ -2,10 +2,10 @@
   {
     "modid": "yuhcore",
     "name": "YuhCore",
-    "description": "MobTracker 追踪/锚点/经验 HUD + 连点器。按 Insert 开关追踪，Home 打开设置，[ ] B ; 控制连点器。",
+    "description": "MobTracker 追踪/锚点/经验 HUD + 连点器。按 Insert 开关追踪，Home 打开设置，[ 循环切换连点模式（左键/右键/双击/长按右键/关），间隔在设置界面输入。",
     "version": "${version}",
     "mcversion": "${mcversion}",
-    "url": "https://github.com/Ameyuh0716/mc-yuhcore",
+    "url": "https://github.com/Ameyuh0716/mc-mobtracker",
     "updateUrl": "",
     "authorList": ["Ameyuh"],
     "credits": "",

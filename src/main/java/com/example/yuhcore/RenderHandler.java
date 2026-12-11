@@ -252,7 +252,7 @@ public class RenderHandler {
     }
 
     /**
-     * 连点器状态块：最多 4 行，只在开启时占行。
+     * 连点器状态块：最多 2 行（模式 + 间隔），只在模式非「关」时占行。
      * 全部走同一个 y 游标、同一 x=8，绝不另起坐标，否则一定会和状态行/经验行/目标列表叠字。
      */
     private int drawClickerBlock(Minecraft mc, int y) {
@@ -260,27 +260,28 @@ public class RenderHandler {
         if (!clicker.isHudEnabled() || !clicker.isAnyActive()) {
             return y;
         }
-        String label = clicker.currentLabel();
-        if (clicker.isAutoLeft()) {
-            mc.fontRenderer.drawStringWithShadow(
-                    tr("yuhcore.click.hud.left", "自动左键"), 8, y, CLICKER_COLOR);
-            y += 11;
+        String modeLine;
+        switch (clicker.getMode()) {
+            case Clicker.MODE_LEFT:
+                modeLine = tr("yuhcore.click.hud.mode.left", "自动左键");
+                break;
+            case Clicker.MODE_RIGHT:
+                modeLine = tr("yuhcore.click.hud.mode.right", "自动右键");
+                break;
+            case Clicker.MODE_DOUBLE:
+                modeLine = tr("yuhcore.click.hud.mode.double", "左键+右键");
+                break;
+            case Clicker.MODE_HOLD:
+                modeLine = tr("yuhcore.click.hud.mode.hold", "长按右键");
+                break;
+            default:
+                return y;
         }
-        if (clicker.isAutoRight()) {
-            mc.fontRenderer.drawStringWithShadow(
-                    tr("yuhcore.click.hud.right", "自动右键"), 8, y, CLICKER_COLOR);
-            y += 11;
-        }
-        if (clicker.isHoldRight()) {
-            mc.fontRenderer.drawStringWithShadow(
-                    tr("yuhcore.click.hud.hold", "长按右键"), 8, y, CLICKER_COLOR);
-            y += 11;
-        }
-        if (clicker.isAutoLeft() || clicker.isAutoRight()) {
-            mc.fontRenderer.drawStringWithShadow(
-                    tr("yuhcore.click.hud.interval", "间隔 %s", label), 8, y, CLICKER_COLOR);
-            y += 11;
-        }
+        mc.fontRenderer.drawStringWithShadow(modeLine, 8, y, CLICKER_COLOR);
+        y += 11;
+        mc.fontRenderer.drawStringWithShadow(
+                tr("yuhcore.click.hud.interval", "间隔 %s", clicker.currentLabel()), 8, y, CLICKER_COLOR);
+        y += 11;
         return y;
     }
 

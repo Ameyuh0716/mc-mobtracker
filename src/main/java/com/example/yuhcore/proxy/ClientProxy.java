@@ -34,8 +34,8 @@ public class ClientProxy extends CommonProxy {
         ClientCommandHandler.instance.registerCommand(new ExpClearCommand());
 
         // 配置文件里的连点器设置要推给状态机（Config.init 在 preInit，早于本方法）
-        Clicker.INSTANCE.applyConfig(Config.clickIntervalTicks,
-                Config.clickIntervalIndex, Config.clickerShowHud);
+        Clicker.INSTANCE.applyConfig(Config.clickIntervalSeconds,
+                Config.clickMode, Config.clickerShowHud);
     }
 
     /** 配置界面改完落盘后热重载；全模组只保留这一个 ConfigChanged 监听 */
@@ -46,8 +46,8 @@ public class ClientProxy extends CommonProxy {
                 return;
             }
             Config.load();
-            Clicker.INSTANCE.applyConfig(Config.clickIntervalTicks,
-                    Config.clickIntervalIndex, Config.clickerShowHud);
+            Clicker.INSTANCE.applyConfig(Config.clickIntervalSeconds,
+                    Config.clickMode, Config.clickerShowHud);
         }
     }
 }

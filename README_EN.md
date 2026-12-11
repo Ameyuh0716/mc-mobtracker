@@ -10,21 +10,22 @@ and an auto clicker.
 - **Anchor**: remembers your spawn point when tracking starts, returns there automatically after
   the locked target dies;
 - **XP**: XP-per-minute HUD (total XP ÷ active in-world time), reset with `/expclear`;
-- **Clicker**: auto left click / auto right click / hold right button, five intervals
-  (0.5s / 1s / 2s / 5s / 10s), with its state shown in the *same* HUD block.
+- **Clicker**: one key cycles five modes (auto left → auto right → left + right → hold right → off),
+  with a configurable interval of **0.1 – 300.0 s** (one decimal place) shown in the *same* HUD block.
 
 **Client-only.** It sends no chat commands and the server does not need to be modified.
 The clicker prints nothing to chat — its state lives in the HUD only.
 
-> **Current version: `2.1.4`** — 2.0.0 merged `MobTracker` and `AutoClick`; 2.1.1 fixed the
+> **Current version: `2.2.0`** — 2.0.0 merged `MobTracker` and `AutoClick`; 2.1.1 fixed the
 > permanently inflated XP-per-minute after joining / reconnecting; 2.1.2 fixed the preset module
 > (multi-instance sync, clear selection/apply indicators, rename no longer requires applying first);
 > 2.1.3 fixed the gain in parentheses after XP-per-minute flashing for a single frame; 2.1.4 makes
-> XP-per-minute recompute once per second only.
+> XP-per-minute recompute once per second only; 2.2.0 turns the clicker into a single mode-cycling
+> key with a 0.1–300.0 s interval typed into the settings GUI.
 
 | Item | Value |
 |---|---|
-| Version | 2.1.4 |
+| Version | 2.2.0 |
 | Minecraft | 1.12.2 |
 | Loader | Forge 14.23.5.2854 / 2860 |
 | Side | Client only |
@@ -33,7 +34,7 @@ The clicker prints nothing to chat — its state lives in the HUD only.
 
 ---
 
-## Keybinds (7 keys, Chinese labels in game)
+## Keybinds (4 keys, Chinese labels in game)
 
 Configurable under `Options → Controls → 雨核 YuhCore`.
 
@@ -42,13 +43,12 @@ Configurable under `Options → Controls → 雨核 YuhCore`.
 | `Insert` | Toggle tracking | First activation also records the anchor when anchor mode is on |
 | `Home` | Open settings GUI | The presets screen is button #4 inside it |
 | `End` | Set anchor here | Turns anchor mode on as a side effect |
-| `[` | Auto left click | Toggle |
-| `]` | Auto right click | Mutually exclusive with hold-right |
-| `B` | Hold right button | Mutually exclusive with auto right click |
-| `;` | Cycle click interval | 0.5s / 1s / 2s / 5s / 10s, persisted to config |
+| `[` | Clicker: cycle click mode | Advances one step: auto left → auto right → left + right (double) → hold right → off → auto left…, persisted to config |
 
-The clicker hotkeys also work while a GUI is open — except inside this mod's own settings /
-presets / mob-picker screens, so clicking "Save" never hits the block or mob behind it.
+The clicker key is ignored **while any screen is open** (chat included), so typing `[` into a text field
+can never flip the mode behind your back. Clicking is also suppressed inside this mod's own settings /
+presets / mob-picker screens, so pressing "Save" never hits the block or mob behind it.
+The interval is no longer cycled by a key — it is typed into the "click interval" field of the settings GUI.
 
 Two keys from the old version were removed: "open mob presets" (F1) and "return to anchor now" (J).
 Presets are reachable from the settings GUI; returning to the anchor now happens automatically
@@ -57,21 +57,21 @@ after the locked target dies.
 ## HUD
 
 Top-left, top to bottom, each line appears only when relevant and all of them share **one y cursor**
-(no overlapping text):
+(no overlapping text). The labels themselves are localised to Chinese in game; the sample below is the
+literal on-screen text.
 
 ```
 [追踪中] · 16 格
 每分钟经验: 1234 (+7)
-自动左键 1s
-自动右键 1s
-间隔 1s
+自动左键
+间隔 1.0s
 3 个目标 · 半径 16 格 · 简易跟随中
 精英骷髅（骷髅）  3.2m  HP 20/20
 ...
 ```
 
-The clicker lines are red and only occupy rows while the clicker is actually running — and they stay
-visible when tracking is off.
+The two clicker rows (mode + interval) are red and only occupy rows while the mode is not "off" — and
+they stay visible when tracking is off.
 
 `/expclear` clears the XP stats only (it never touches your real level).
 Stats are **auto-cleared silently on the first join of each server / world** and not cleared again on
@@ -82,14 +82,36 @@ The first 3 seconds after joining are a warm-up window: baselines are aligned, n
 so the XP re-synced on join cannot push the rate up. XP deltas are accumulated **signed** (floored at
 0), so XP re-earned after a death or a plugin level reset is not double-counted.
 
+## Known limitations
+
+This section is the acceptance checklist, not a disclaimer: every item below is deterministic 1.12.2 /
+implementation behaviour, not a bug.
+
+- **0.1 s means 10 clicks per second — the human limit — but it does NOT deal more damage to a single
+  target.** 1.12.2 applies two limits at once: the attack cooldown (a sword needs 12.5 ticks ≈ 0.625 s to
+  reach full charge) and the hurt-resistance window (inside 10 ticks / 0.5 s, a hit that is not stronger
+  than the previous one is **discarded outright**). At 10 CPS the effective DPS is actually about 11%
+  *lower* than one full-charge hit every 0.625 s. The real benefit of 0.1 s is **multi-target rotation**
+  (invulnerability is per entity) and **continuous right-click use** (placing blocks, throwing items) —
+  not single-target damage.
+- **Auto left click cannot mine blocks.** It goes through `clickBlock`, which resets the mining progress
+  (`curBlockDamageMP`) to zero on every call, while vanilla accumulates progress by *holding* the button
+  tick by tick. This is pre-existing behaviour, not something introduced here; hold the button yourself
+  to mine.
+- **In double mode, the right-click half does not fire when the crosshair is on a block / the ground.**
+  The right-click entry point (`rightClickMouse`) is short-circuited by `isHittingBlock` — vanilla 1.12.2
+  behaviour, deliberately not patched here. It works normally when aiming at an entity.
+- **High-frequency clicking is detected as auto-clicking by anti-cheats** on servers that run one. Kicks
+  and bans are up to the server; this mod does not attempt to evade anything.
+
 ## Installation
 
 1. **Delete the old jars first**: `[雨模组][怪物追踪]MobTracker-*.jar` and
    `[雨模组][连点器]AutoClick-*.jar` from `mods/`. YuhCore's modid is `yuhcore`;
    leaving the old MobTracker in place makes Forge abort with a duplicate-mod error, and leaving
    AutoClick in place gives you two keybind sets and two HUDs.
-2. Drop `YuhCore-2.1.4.jar` into `mods/`.
-3. Launch the game and check that all 7 keys are localized in Chinese under Controls.
+2. Drop `YuhCore-2.2.0.jar` into `mods/`.
+3. Launch the game and check that all 4 keys are localized in Chinese under Controls.
 
 ## Configuration
 
@@ -99,6 +121,10 @@ On first launch the mod migrates automatically:
 
 - `config/mobtracker.cfg` → `config/yuhcore.cfg` (copy only, the old file is kept for rollback);
 - `config/autoclick.cfg` interval / interval index / HUD flag → the new `clicker` section;
+- **upgrading from 2.1.x**: the old interval table (`intervalTicks`) and the selected index
+  (`intervalIndex`) are converted to seconds once, using the currently selected entry (the default config
+  has `intervalIndex=2` → `40` ticks → **2.0 s**). From then on `clicker.intervalSeconds` is authoritative;
+  the two legacy keys are left in the file untouched so a downgrade still reads a value;
 - a `config/yuhcore-migrated` marker is written afterwards. **To reset your config**, delete both
   `yuhcore.cfg` and that marker — otherwise the next launch re-migrates the old values
   (which is exactly what the marker is for);
@@ -111,7 +137,7 @@ preset list automatically within a second (see the v2.1.2 changelog).
 | Section | Contents |
 |---|---|
 | `general` | radius, mob category / whitelist, box & line, HUD flags (`showHud` / `xpHud`), follow, anchor, auto-clear on join (`autoClearOnJoin` / `xpJoinedServers`) |
-| `clicker` | `intervalTicks`, `intervalIndex`, `showHud` |
+| `clicker` | `intervalSeconds` (0.1–300.0 s, one decimal), `mode` (0=off, 1=left, 2=right, 3=double, 4=hold right), `showHud`; the legacy `intervalTicks` / `intervalIndex` are read for migration only and never written back |
 
 The two new `general` keys in 2.1.x:
 
@@ -130,12 +156,29 @@ mod passes a prebuilt predicate straight to its A\*. Otherwise it falls back to 
 ## Building from source
 
 ```bash
-JAVA_HOME=<jdk8 path> ./gradlew clean build   # -> build/libs/[雨模组][雨核]YuhCore-2.1.4.jar
-JAVA_HOME=<jdk8 path> ./gradlew distJar       # release: build/dist/YuhCore-2.1.4.jar (ASCII name)
+JAVA_HOME=<jdk8 path> ./gradlew clean build   # -> build/libs/[雨模组][雨核]YuhCore-2.2.0.jar
+JAVA_HOME=<jdk8 path> ./gradlew distJar       # release: build/dist/YuhCore-2.2.0.jar (ASCII name)
 ```
 
 `compileJava` is not a deliverable: use `build` (it runs reobfJar), otherwise the jar keeps MCP
 names and the game dies with `NoSuchMethodError`.
+
+## v2.2.0 changelog
+
+- The clicker is now driven by **one key with five modes**: auto left → auto right → left + right (double)
+  → hold right → off. Four clicker keys collapsed into one (`[`); `]`, `B` and `;` are gone. Left and
+  right can no longer run at the same time;
+- The interval is no longer five presets: it is **0.1 – 300.0 s, typed by hand** into the new
+  "click interval" field of the settings GUI (one decimal place), stored as `clicker.intervalSeconds`
+  (default `1.0`). 0.1 s maps to exactly 2 ticks, so there is no rounding loss;
+- "Double" now means **left click, then one tick later a right click** (not two left clicks); the
+  right half calls the real `useItem`. In double mode the group period is floored at 0.15 s so the right
+  click and the next left click never land on adjacent ticks;
+- The clicker key is **ignored while any screen is open** (previously only chat and this mod's own
+  screens were blocked), which fixes silently flipping the mode while typing in a text field;
+- The HUD block shrank from up to four rows to exactly two (mode + interval); the settings GUI gained the
+  interval field, and "Cancel" now rolls it back;
+- Old configs are converted once, using the selected preset (default `intervalIndex=2` → `40` ticks → `2.0 s`).
 
 ## v2.1.4 changelog
 
