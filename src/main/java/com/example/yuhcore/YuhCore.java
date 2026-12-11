@@ -19,7 +19,7 @@ public class YuhCore {
     public static final String NAME = "YuhCore";
     // 必须与 build.gradle 的 version 同步：@Mod(version=...) 决定 FML 模组列表里显示什么，
     // 版本对不上时报 bug 的人说的版本号和 jar 名/ mcmod.info 都不是一个东西，排查会被带偏。
-    public static final String VERSION = "2.1.2";
+    public static final String VERSION = "2.1.3";
 
     @Mod.Instance(MODID)
     public static YuhCore instance;

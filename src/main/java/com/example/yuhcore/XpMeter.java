@@ -30,6 +30,8 @@ public class XpMeter {
     private static final long MAX_TICK_GAP_MS = 5000L;
     /** 进服预热窗口：3 秒（60 tick）。这段时间只对齐基准，不计时也不累计经验 */
     private static final int WARMUP_TICKS = 60;
+    /** HUD 括号里「最近一次增量」的显示保持时长：3 秒，够看清又不会挂着陈旧数字 */
+    private static final long GAIN_SHOW_MS = 3000L;
 
     /** 仅用于识别角色/维度切换后重新对齐采样基准，不再触发清零。 */
     private static String trackedKey;
@@ -43,6 +45,13 @@ public class XpMeter {
 
     private static long lastTotal;
     private static long lastGain;
+    /**
+     * 最近一次经验变化发生的时刻（nanoTime），配合 {@link #GAIN_SHOW_MS} 让括号显示几秒。
+     * <p>
+     * 不能靠「每 tick 都赋值 lastGain」来表现增量：经验变化是稀疏事件，绝大多数 tick 的 delta 恒为 0，
+     * 无条件赋值会让括号只在变化的那一帧亮一下、下一帧就被 0 覆盖，看起来就是「一闪而过」。
+     */
+    private static long lastGainNanos;
     private static long windowXp;
 
     /**
@@ -67,8 +76,16 @@ public class XpMeter {
         return ratePerMinute;
     }
 
+    /**
+     * 最近一次经验变化量（有符号）。超过 {@link #GAIN_SHOW_MS} 没有新变化就返回 0，
+     * 由渲染层决定不画括号 —— 否则括号会永久挂着一个几小时前的旧数字。
+     */
     public static long getLastGain() {
-        return lastGain;
+        if (lastGain == 0L || lastGainNanos == 0L) {
+            return 0L;
+        }
+        long ageMs = (System.nanoTime() - lastGainNanos) / 1000000L;
+        return ageMs <= GAIN_SHOW_MS ? lastGain : 0L;
     }
 
     /** 本次统计周期累计到的经验点。 */
@@ -93,6 +110,7 @@ public class XpMeter {
         lastRateCalcActiveMs = 0L;
         lastTotal = 0L;
         lastGain = 0L;
+        lastGainNanos = 0L;
         windowXp = 0L;
         hasData = false;
         ratePerMinute = 0.0D;
@@ -150,8 +168,12 @@ public class XpMeter {
         // 有符号累加、下限 0：只加不减会让「死亡掉级后重新练回来」「服务器插件重置等级」
         // 这几千点被重复记账，是「永久虚高」的另一半根，光靠进服预热治不到。
         windowXp = Math.max(0L, windowXp + delta);
-        // lastGain 无条件（有符号）赋值：掉级时分子已归零，括号里还挂着上次的 (+7) 会自相矛盾
-        lastGain = delta;
+        // 只在真有变化时更新（有符号：掉级记负数）：
+        // delta 为 0 的 tick 占了绝大多数，若每 tick 都赋值，括号只亮一帧就被 0 覆盖 —— 就是「一闪而过」。
+        if (delta != 0L) {
+            lastGain = delta;
+            lastGainNanos = System.nanoTime();
+        }
         if (delta > 0L) {
             hasData = true;
         }

@@ -11,11 +11,11 @@ Minecraft **1.12.2 Forge 客户端 Mod**：把「怪物追踪」和「连点器�
 
 **纯客户端实现，不发送任何聊天指令，服务器不需要安装。** 连点器不产生任何聊天提示，状态只看 HUD。
 
-> **当前版本：`2.1.2`** —— 2.0.0 合并了 MobTracker 与 AutoClick；2.1.1 修复「进服 / 重连后每分钟经验永久虚高」；2.1.2 修方案模块（多开互相同步、选中/应用有明确指示、改名不再依赖「先应用」）。
+> **当前版本：`2.1.3`** —— 2.0.0 合并了 MobTracker 与 AutoClick；2.1.1 修复「进服 / 重连后每分钟经验永久虚高」；2.1.2 修方案模块（多开互相同步、选中/应用有明确指示、改名不再依赖「先应用」）；2.1.3 修「每分钟经验」括号里的增量一闪而过。
 
 | 项目 | 说明 |
 |---|---|
-| 版本 | 2.1.2 |
+| 版本 | 2.1.3 |
 | 游戏版本 | 1.12.2 |
 | 加载器 | Forge 14.23.5.2854 / 2860 |
 | 侧 | 仅客户端（Client-only） |
@@ -72,7 +72,7 @@ Minecraft **1.12.2 Forge 客户端 Mod**：把「怪物追踪」和「连点器�
 1. **先删掉旧 jar**：`mods/` 里的 `[雨模组][怪物追踪]MobTracker-*.jar` 和 `[雨模组][连点器]AutoClick-*.jar`。
    YuhCore 的 modid 是 `yuhcore`，和 `mobtracker` 同名但不同 id；**旧 MobTracker 不删会触发 Forge 重复 mod 直接崩**，
    旧 AutoClick 不删则会出现两套键位、两套 HUD。
-2. 把 `YuhCore-2.1.2.jar` 放进 `mods/`。
+2. 把 `YuhCore-2.1.3.jar` 放进 `mods/`。
 3. 启动游戏，进「选项 → 控制」确认 7 个键都是中文。
 
 ## 配置
@@ -112,11 +112,18 @@ Minecraft **1.12.2 Forge 客户端 Mod**：把「怪物追踪」和「连点器�
 ## 从源码构建
 
 ```bash
-JAVA_HOME=<JDK8 路径> ./gradlew clean build      # 产物：build/libs/[雨模组][雨核]YuhCore-2.1.2.jar
-JAVA_HOME=<JDK8 路径> ./gradlew distJar          # Release 用：build/dist/YuhCore-2.1.2.jar（纯 ASCII 名）
+JAVA_HOME=<JDK8 路径> ./gradlew clean build      # 产物：build/libs/[雨模组][雨核]YuhCore-2.1.3.jar
+JAVA_HOME=<JDK8 路径> ./gradlew distJar          # Release 用：build/dist/YuhCore-2.1.3.jar（纯 ASCII 名）
 ```
 
 `compileJava` 不等于交付：必须走 `build`（含 reobfJar），否则 jar 里是 MCP 名，进游戏会 `NoSuchMethodError`。
+
+## v2.1.3 更新日志
+
+- 修复「每分钟经验」右边括号里的增量一闪而过：以前每个 tick 都会用当前增量覆盖它，而绝大多数
+  tick 的经验变化是 0，所以括号只在经验变动的那一帧亮一下就被清空。现在只在真正有变化时更新，
+  并在 HUD 上保持显示 3 秒；3 秒内没有新变化就自动收起，不会永久挂着一个旧数字；
+- 掉级仍然是负数显示（`(-30)`），和净值口径保持一致。
 
 ## v2.1.2 更新日志
 
