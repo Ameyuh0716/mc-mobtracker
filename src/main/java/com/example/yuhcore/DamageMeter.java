@@ -193,8 +193,10 @@ public class DamageMeter {
         if (attackHeld) {
             attackTick.put(target.getEntityId(), tickCounter + ATTRIBUTION_WINDOW_TICKS);
         }
-        // 弓：箭矢飞行 + 命中延迟，窗口放宽到 60 tick（只认「准星 + 左键」的话弓手 DPS≈0）
-        if (target instanceof EntityLivingBase && isBowing(mc, player)) {
+        // 弓：箭矢飞行 + 命中延迟，窗口放宽到 60 tick（只认「准星 + 左键」的话弓手 DPS≈0）。
+        // 必须 !attackHeld：同一 tick 又按左键又拉弓时保留左键的 3 tick 短窗口，
+        // 否则 60 tick 的长窗口会把这段期间别人打的血量也一并算进来。
+        if (!attackHeld && target instanceof EntityLivingBase && isBowing(mc, player)) {
             attackTick.put(target.getEntityId(), tickCounter + BOW_WINDOW_TICKS);
         }
     }
@@ -310,7 +312,10 @@ public class DamageMeter {
             int id = trackedIds[i];
             Entity e = world.getEntityByID(id);
             if (e == null || e.isDead || !e.isEntityAlive()) {
-                // 补刀：只剩它还没结算的血；若采样循环已经看到 hp=0，lastHp 已是 0，这里不会重复计
+                // 补刀：实体在本 tick 的采样之前就被移除（DragonCore 一类 RPG 插件常常击杀瞬间直接
+                // delete，没有原版 20 tick 的死亡动画），我们永远读不到 hp=0，最后一击会整个丢掉。
+                // 若上一 tick 血量仍 > 0 且归属未过期，就把剩余血量补记成我们的伤害。
+                // 不会重复计：走原版死亡动画时采样循环已把它读成 hp=0，此时 lastHp.get(id) 就是 0。
                 float remain = lastHp.get(id);
                 boolean ours = attackTick.containsKey(id) && tickCounter <= attackTick.get(id);
                 if (remain > (float) MIN_DAMAGE && ours) {
