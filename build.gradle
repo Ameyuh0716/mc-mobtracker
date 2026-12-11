@@ -11,7 +11,7 @@ buildscript {
 apply plugin: 'net.minecraftforge.gradle'
 apply plugin: 'eclipse'
 
-version = '2.1.3'
+version = '2.1.4'
 group = 'com.example.yuhcore'
 archivesBaseName = '[雨模组][雨核]YuhCore'
 

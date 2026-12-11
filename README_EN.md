@@ -16,14 +16,15 @@ and an auto clicker.
 **Client-only.** It sends no chat commands and the server does not need to be modified.
 The clicker prints nothing to chat — its state lives in the HUD only.
 
-> **Current version: `2.1.3`** — 2.0.0 merged `MobTracker` and `AutoClick`; 2.1.1 fixed the
+> **Current version: `2.1.4`** — 2.0.0 merged `MobTracker` and `AutoClick`; 2.1.1 fixed the
 > permanently inflated XP-per-minute after joining / reconnecting; 2.1.2 fixed the preset module
 > (multi-instance sync, clear selection/apply indicators, rename no longer requires applying first);
-> 2.1.3 fixes the gain in parentheses after XP-per-minute flashing for a single frame.
+> 2.1.3 fixed the gain in parentheses after XP-per-minute flashing for a single frame; 2.1.4 makes
+> XP-per-minute recompute once per second only.
 
 | Item | Value |
 |---|---|
-| Version | 2.1.3 |
+| Version | 2.1.4 |
 | Minecraft | 1.12.2 |
 | Loader | Forge 14.23.5.2854 / 2860 |
 | Side | Client only |
@@ -87,7 +88,7 @@ so the XP re-synced on join cannot push the rate up. XP deltas are accumulated *
    `[雨模组][连点器]AutoClick-*.jar` from `mods/`. YuhCore's modid is `yuhcore`;
    leaving the old MobTracker in place makes Forge abort with a duplicate-mod error, and leaving
    AutoClick in place gives you two keybind sets and two HUDs.
-2. Drop `YuhCore-2.1.3.jar` into `mods/`.
+2. Drop `YuhCore-2.1.4.jar` into `mods/`.
 3. Launch the game and check that all 7 keys are localized in Chinese under Controls.
 
 ## Configuration
@@ -129,12 +130,21 @@ mod passes a prebuilt predicate straight to its A\*. Otherwise it falls back to 
 ## Building from source
 
 ```bash
-JAVA_HOME=<jdk8 path> ./gradlew clean build   # -> build/libs/[雨模组][雨核]YuhCore-2.1.3.jar
-JAVA_HOME=<jdk8 path> ./gradlew distJar       # release: build/dist/YuhCore-2.1.3.jar (ASCII name)
+JAVA_HOME=<jdk8 path> ./gradlew clean build   # -> build/libs/[雨模组][雨核]YuhCore-2.1.4.jar
+JAVA_HOME=<jdk8 path> ./gradlew distJar       # release: build/dist/YuhCore-2.1.4.jar (ASCII name)
 ```
 
 `compileJava` is not a deliverable: use `build` (it runs reobfJar), otherwise the jar keeps MCP
 names and the game dies with `NoSuchMethodError`.
+
+## v2.1.4 changelog
+
+- XP-per-minute now recomputes **once per second**: it used to recalculate on every XP change, so the
+  number jittered constantly. The rate is refreshed only every 1000 ms now, which keeps the reading
+  steady. The only exception is the moment data first appears, which is computed immediately so the
+  HUD does not sit on `0.00` for almost a second;
+- The gain in parentheses still updates immediately on each change — it reports "what the last hit
+  gave you" and should not be delayed.
 
 ## v2.1.3 changelog
 

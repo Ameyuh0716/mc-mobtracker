@@ -174,16 +174,21 @@ public class XpMeter {
             lastGain = delta;
             lastGainNanos = System.nanoTime();
         }
+        // 「从无数据变成有数据」这一瞬要立刻算一次，否则 HUD 会先顶着 0.00 停将近一秒。
+        boolean firstData = delta > 0L && !hasData;
         if (delta > 0L) {
             hasData = true;
         }
-        // 立刻刷新一次，避免清零后第一秒显示「0.00（+8）」这种观感 bug；
-        // 1000ms 节流只保留给空闲时的自然衰减。
-        refreshRate();
+        // 其余一律走下面的 1000ms 节流：rate 每秒只更新一次。
+        // 曾经这里无条件调 refreshRate()，导致每加一点经验数字就重算一次，HUD 一直在跳。
 
         if (paused || lastSampleNanos == 0L) {
             // 暂停期间分母冻结，但基准照推，避免解除暂停的那一 tick 被灌进一大段时长
             lastSampleNanos = now;
+            if (firstData) {
+                lastRateCalcActiveMs = activeMs;
+                refreshRate();
+            }
             return;
         }
         long deltaMs = (now - lastSampleNanos) / 1000000L;
@@ -195,7 +200,7 @@ public class XpMeter {
         lastSampleNanos = now;
         activeMs += deltaMs;
 
-        if (activeMs - lastRateCalcActiveMs >= RATE_UPDATE_MS) {
+        if (firstData || activeMs - lastRateCalcActiveMs >= RATE_UPDATE_MS) {
             lastRateCalcActiveMs = activeMs;
             refreshRate();
         }
