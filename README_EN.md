@@ -74,8 +74,8 @@ visible when tracking is off.
 
 **Damage per second** = total damage ÷ total active seconds (a paused single-player world does not count;
 AFK time still counts towards the denominator, so the number fades naturally after a long break).
-Attribution is "crosshair on the entity + attack key held / bow drawn": 3 ticks for melee,
-60 ticks for arrows (to cover flight time). Like XP, it is only tracked on the target you are
+Attribution is "crosshair on the entity + attack key held / bow drawn": 5 ticks for melee,
+30 ticks for arrows (to cover flight time). Like XP, it is only tracked on the target you are
 actually hitting. Two known limitations:
 
 - **Overkill is not counted**: the client only sees the health the server syncs, so the excess of the
@@ -156,7 +156,7 @@ names and the game dies with `NoSuchMethodError`.
   accumulation, only on in-world ticks, each tick capped at 5 s), so offline time no longer
   dilutes the rate;
 - New **damage-per-second** HUD line (`每秒钟伤害: 12.34（+8）`) built from health diffs plus an
-  attack-attribution window (3 ticks melee / 60 ticks bow) — client-side only, works on multiplayer
+  attack-attribution window (5 ticks melee / 30 ticks bow) — client-side only, works on multiplayer
   servers;
 - Active time excludes single-player pause; XP deltas are accumulated signed (floored at 0), which
   also kills the double-counting after death / plugin level resets;

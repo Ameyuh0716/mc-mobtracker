@@ -48,10 +48,11 @@ public class DamageMeter {
      */
     private static final int ATTRIBUTION_WINDOW_TICKS = 5;
     /**
-     * 弓箭归属的等效窗口：60 tick（箭矢飞行 + 命中延迟）。
-     * attackTick 里存的是「到期 tick」，所以这里直接写 tickCounter + 60，判定与清理只比大小。
+     * 弓箭归属的等效窗口：30 tick（1.5 秒，覆盖箭矢飞行 + 命中延迟）。
+     * 不能再长：松手后越久，别人对同一目标的伤害越容易被算到我们头上（多人 Boss 战里 DPS 虚高）。
+     * attackTick 里存的是「到期 tick」，所以这里直接写 tickCounter + 30，判定与清理只比大小。
      */
-    private static final int BOW_WINDOW_TICKS = 60;
+    private static final int BOW_WINDOW_TICKS = 30;
     /** 小于这个值的血量变化视为抖动 / 浮点噪声 */
     private static final double MIN_DAMAGE = 0.001D;
     /** 只统计 32 格内的实体：再远就不可能是自己打的（有未过期归属的除外，见 sampleHealth） */
@@ -200,9 +201,9 @@ public class DamageMeter {
         if (attackHeld) {
             markAttack(target.getEntityId(), tickCounter + ATTRIBUTION_WINDOW_TICKS);
         }
-        // 弓：箭矢飞行 + 命中延迟，窗口放宽到 60 tick（只认「准星 + 左键」的话弓手 DPS≈0）。
+        // 弓：箭矢飞行 + 命中延迟，窗口 30 tick（只认「准星 + 左键」的话弓手 DPS≈0）。
         // 必须 !attackHeld：同一 tick 又按左键又拉弓时保留左键的短窗口，
-        // 否则 60 tick 的长窗口会把这段期间别人打的血量也一并算进来。
+        // 否则长窗口会把这段期间别人打的血量也一并算进来。
         if (!attackHeld && target instanceof EntityLivingBase && isBowing(mc, player)) {
             markAttack(target.getEntityId(), tickCounter + BOW_WINDOW_TICKS);
         }
@@ -340,16 +341,20 @@ public class DamageMeter {
             int id = trackedIds[i];
             Entity e = world.getEntityByID(id);
             if (e == null) {
-                // 只是离开了客户端的视野/跟踪范围，没死 —— 绝不计入伤害
+                // 只是离开了客户端的视野/跟踪范围（区块卸载、SPacketDestroyEntities、跨维度、
+                // 插件秒删），无法区分「被杀」与「只是不再跟踪」——故意不补偿，否则会刷假伤害。
                 lastHp.remove(id);
                 lastMaxHp.remove(id);
                 attackTick.remove(id);
                 continue;
             }
             if (e.isDead || !e.isEntityAlive()) {
-                // 补刀：实体在本 tick 的采样之前就被判定死亡（DragonCore 一类插件击杀瞬间直接
-                // delete，没有原版 20 tick 的死亡动画），我们永远读不到 hp=0，最后一击会整个丢掉。
-                // 不会重复计：走原版死亡动画时采样循环已把它读成 hp=0，此时 lastHp.get(id) 就是 0。
+                // 本补偿是「安全网」，不是主要修复路径：
+                // 实体死亡那一 tick，sampleHealth 通常已读到 hp=0 并全额计入、把 lastHp 写成 0，
+                // 于是这里的 remain 恒为 0，补偿基本不触发。
+                // DragonCore 一类插件秒删实体时走的是上面的 e == null 分支，按设计不补偿
+                // （历史教训：给 e == null 加补偿会引入巨额假 DPS，详见审查 R1）。
+                // 保留这段是为了兜住「采样循环恰好没跑到该实体、但它已死且仍在列表里」的边角情况。
                 float remain = lastHp.get(id);
                 boolean ours = attackTick.containsKey(id) && tickCounter <= attackTick.get(id);
                 if (!warmup && remain > (float) MIN_DAMAGE && ours) {

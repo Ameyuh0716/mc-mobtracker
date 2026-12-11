@@ -196,8 +196,12 @@ public class RenderHandler {
 
             // 诊断：白名单模式下没匹配到任何目标时，列出附近扫到的生物，方便排查名字问题
             if (Config.mobCategory == 3 && EntityTracker.tracked.isEmpty()
-                    && !EntityTracker.nearbyNames.isEmpty() && y <= maxY) {
+                    && !EntityTracker.nearbyNames.isEmpty()) {
                 y += 4;
+                if (y > maxY) {
+                    // 标题行本身也要钳制：它先画后 y += 11，不判就会画到屏幕外
+                    return;
+                }
                 mc.fontRenderer.drawStringWithShadow(
                         TextFormatting.YELLOW + "[诊断] 附近有 " + EntityTracker.nearbyNames.size()
                                 + " 种生物，但白名单没匹配上：",
