@@ -8,6 +8,8 @@ import java.io.File;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * 配置读写。全局只有一个 Configuration，落盘在 config/yuhcore.cfg。
@@ -58,6 +60,21 @@ public class Config {
     /* 是否在屏幕左上显示目标信息 HUD */
     public static boolean showHud = true;
     public static boolean xpHud = true;
+
+    /* 是否在 HUD 上显示「每秒伤害」行（2.1.0 新增） */
+    public static boolean dmgHud = true;
+
+    /* 每秒伤害行的颜色 0xRRGGBB，默认 0xAA0000（深红，对应 §4） */
+    public static int dmgHudColor = 0xAA0000;
+
+    /* 每个服务器 / 单人存档首次进服时是否自动清零经验与伤害统计（2.1.0 新增） */
+    public static boolean autoClearOnJoin = true;
+
+    /**
+     * 已经自动清零过的服务器 / 存档 key（"srv:ip" 或 "sp:存档名"），逗号分隔落盘。
+     * 必须用集合而不是全局布尔：换第二个服仍然要「首次清零」，全局布尔会把它一起吞掉。
+     */
+    public static final Set<String> joinedServers = new LinkedHashSet<String>();
 
     /* HUD 里的怪物自定义名是否保留 § 颜色码（RPG 服常用带色名字）；关掉则统一按白色显示 */
     public static boolean hudNameColors = true;
@@ -251,6 +268,33 @@ public class Config {
         xpHud = config.get(CAT, "xpHud", true,
                 "Show the XP-per-minute line on the HUD").getBoolean();
 
+        dmgHud = config.get(CAT, "dmgHud", true,
+                "Show the damage-per-second line on the HUD").getBoolean();
+
+        dmgHudColor = config.get(CAT, "dmgHudColor", 0xAA0000,
+                "Damage-per-second line color in 0xRRGGBB format", 0, 0xFFFFFF).getInt();
+
+        autoClearOnJoin = config.get(CAT, "autoClearOnJoin", true,
+                "Reset the XP and damage stats on the first join of each server / world").getBoolean();
+
+        // 已自动清零过的服务器 key 列表：逗号分隔，忽略空项（split 会把 "" 拆成 [""]）
+        String joinedCsv = config.get(CAT, "xpJoinedServers", "",
+                "Comma separated list of server keys whose stats were already auto-cleared").getString();
+        joinedServers.clear();
+        if (joinedCsv != null && !joinedCsv.trim().isEmpty()) {
+            String[] parts = joinedCsv.split(",");
+            for (int i = 0; i < parts.length; i++) {
+                String part = parts[i];
+                if (part == null) {
+                    continue;
+                }
+                String trimmed = part.trim();
+                if (!trimmed.isEmpty()) {
+                    joinedServers.add(trimmed);
+                }
+            }
+        }
+
         hudNameColors = config.get(CAT, "hudNameColors", true,
                 "Keep the section-sign colour codes in RPG mob names on the HUD (false = plain white)").getBoolean();
 
@@ -312,6 +356,11 @@ public class Config {
         config.get(CAT, "renderLine", true).set(renderLine);
         config.get(CAT, "showHud", true).set(showHud);
         config.get(CAT, "xpHud", true).set(xpHud);
+        // 2.1.0 新增的三项 + 已清零服务器列表：漏写这几行，GUI 点保存时会被静默抹回默认值
+        config.get(CAT, "dmgHud", true).set(dmgHud);
+        config.get(CAT, "dmgHudColor", 0xAA0000).set(dmgHudColor);
+        config.get(CAT, "autoClearOnJoin", true).set(autoClearOnJoin);
+        config.get(CAT, "xpJoinedServers", "").set(String.join(",", joinedServers));
         config.get(CAT, "hudNameColors", true).set(hudNameColors);
         config.get(CAT, "boxColor", 0x00FFFF).set(boxColor);
         config.get(CAT, "maxTargets", 32).set(maxTargets);
@@ -334,6 +383,28 @@ public class Config {
     /** 切间隔时只落这一项，避免为了一个下标重写整份配置 */
     public static void saveClickIntervalIndex() {
         config.get(CAT_CLICK, "intervalIndex", 1).set(clickIntervalIndex);
+        if (config.hasChanged()) {
+            config.save();
+        }
+    }
+
+    /** 该服务器 / 存档是否已经自动清零过（见 {@link XpMeter#handleSessionStart}） */
+    public static boolean hasJoined(String serverKey) {
+        return serverKey != null && joinedServers.contains(serverKey);
+    }
+
+    /**
+     * 标记已清零并立刻落盘，只写 xpJoinedServers 这一个键（写法同 {@link #saveClickIntervalIndex()}）。
+     * 未加成功（已存在）时直接返回，避免每次进服都重写配置。
+     */
+    public static void markJoined(String serverKey) {
+        if (serverKey == null || serverKey.isEmpty()) {
+            return;
+        }
+        if (!joinedServers.add(serverKey)) {
+            return;
+        }
+        config.get(CAT, "xpJoinedServers", "").set(String.join(",", joinedServers));
         if (config.hasChanged()) {
             config.save();
         }

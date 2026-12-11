@@ -17,12 +17,22 @@ import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import org.lwjgl.opengl.GL11;
 
+import java.util.Locale;
+
 /**
  * 渲染层：在世界坐标里画追踪框和连线，在 HUD 上显示目标信息。
  */
 public class RenderHandler {
 
     private static final java.text.DecimalFormat XP_FMT = new java.text.DecimalFormat("#,##0.##");
+
+    /**
+     * DPS 用两位小数、必须补尾零（"0.00"），与经验行的 "#,##0.##" 不同。
+     * DecimalFormatSymbols 必须 pin Locale.ROOT：否则德语区会输出 "1.200,50"。
+     * 非线程安全，但只在渲染线程用（ClientTick 侧不做格式化）。
+     */
+    private static final java.text.DecimalFormat DPS_FMT =
+            new java.text.DecimalFormat("0.00", new java.text.DecimalFormatSymbols(Locale.ROOT));
 
     /** 连点器状态行的颜色：沿用旧连点器的红，便于一眼区分「连点器激活」与「追踪信息」 */
     private static final int CLICKER_COLOR = 0xFF5555;
@@ -116,11 +126,19 @@ public class RenderHandler {
         }
 
         int y = 8;
+        // 高度钳制：HUD 最坏情况 8+11+11+11+44+11+88(+64 诊断) ≈ 248px，
+        // 而 GUI Scale 4 在 720p 下 ScaledHeight 只有 180 —— 不钳制就会画到屏幕外。
+        int maxY = event.getResolution().getScaledHeight() - 12;
         boolean tracking = EntityTracker.enabled;
         y = drawStatusLine(mc, y, tracking);
 
         if (Config.xpHud) {
             y = drawXpLine(mc, y);
+        }
+
+        // 每秒伤害行紧跟在经验行之后、连点器块之前，共用同一个 y 游标
+        if (Config.dmgHud) {
+            y = drawDamageLine(mc, y);
         }
 
         // 连点器状态块必须画在「追踪是否开启」的早退之前：
@@ -162,6 +180,9 @@ public class RenderHandler {
                 if (target.isDead || shown >= 8) {
                     continue;
                 }
+                if (y > maxY) {
+                    break;
+                }
                 double dist = mc.player.getDistance(target);
                 String hp = Math.round(target.getHealth()) + "/" + Math.round(target.getMaxHealth());
                 String mark = (Config.anchorMode && AnchorManager.lockedTarget == target)
@@ -184,7 +205,7 @@ public class RenderHandler {
                 y += 11;
                 int diag = 0;
                 for (java.util.Map.Entry<String, String> e : EntityTracker.nearbyNames.entrySet()) {
-                    if (diag >= 6) {
+                    if (diag >= 6 || y > maxY) {
                         break;
                     }
                     mc.fontRenderer.drawStringWithShadow(
@@ -222,7 +243,7 @@ public class RenderHandler {
         return y + 11;
     }
 
-    /** 经验行：每分钟经验，累计值持续保留，只有 /expclear 才清零 */
+    /** 经验行：每分钟经验，累计值持续保留，只有 /expclear 与每服务器首次进服才清零 */
     private int drawXpLine(Minecraft mc, int y) {
         boolean fresh = XpMeter.isFresh();
         String value = fresh
@@ -233,6 +254,26 @@ public class RenderHandler {
             line += TextFormatting.GREEN + "  (+" + XpMeter.getLastGain() + ")";
         }
         mc.fontRenderer.drawStringWithShadow(line, 8, y, 0xFFFFFF);
+        return y + 11;
+    }
+
+    /**
+     * 每秒伤害行：格式严格照甲方原话「每秒钟伤害: 12.34（+8）」——
+     * 标签用半角冒号，括号用全角（）（与经验行的半角不要互相改），数值两位小数，
+     * 括号里是最近一次命中伤害（四舍五入取整）。
+     *
+     * 整行颜色走 drawStringWithShadow 的颜色参数，不往字符串里塞 § 前缀：
+     * 两者同时存在时 § 码会盖掉颜色参数，反而使 Config.dmgHudColor 失效。
+     */
+    private int drawDamageLine(Minecraft mc, int y) {
+        if (!DamageMeter.isFresh()) {
+            // 与经验行「无数据」一致的深灰
+            mc.fontRenderer.drawStringWithShadow("每秒钟伤害: 无数据", 8, y, 0x555555);
+            return y + 11;
+        }
+        String line = "每秒钟伤害: " + DPS_FMT.format(DamageMeter.getDamagePerSecond())
+                + "（+" + DamageMeter.getLastHitDamage() + "）";
+        mc.fontRenderer.drawStringWithShadow(line, 8, y, Config.dmgHudColor);
         return y + 11;
     }
 

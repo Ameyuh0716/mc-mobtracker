@@ -1,0 +1,299 @@
+package com.example.yuhcore;
+
+import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.util.math.RayTraceResult;
+import net.minecraft.world.World;
+import net.minecraftforge.event.entity.player.AttackEntityEvent;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
+
+import java.util.List;
+
+/**
+ * 每秒伤害统计（DPS）：总伤害 ÷ 在线活跃总秒数。
+ *
+ * 采集口径（纯客户端，多人服也有效）：
+ * 1. 只看血量差分 —— 每 tick 对附近的 {@link EntityLivingBase} 记录一次血量，
+ *    下一 tick 的「上一 tick 血量 − 当前血量」就是这一 tick 掉的血；
+ * 2. 每次掉血必须能在 3 tick（150ms）内找到「玩家正在对着这个实体按左键」的归属证据，
+ *    否则认为是别的玩家 / 环境造成的伤害，不计入 —— 这是客户端拿不到伤害来源的唯一出路；
+ * 3. 服务端事件（LivingHurtEvent / LivingDamageEvent / StatList.DAMAGE_DEALT）在多人服上
+ *    要么不派发给客户端、要么恒为 0，所以一个都不用。
+ *
+ * 计时口径与 {@link XpMeter} 一致：{@code System.nanoTime()} 单调累加，只在对局内的 tick
+ * 上累加，每 tick 增量钳制 5000ms；进服前 60 tick 预热期不计时（避免把进服加载算进分母）。
+ * 分母下限 1 秒（「每秒伤害」的语义使然，与经验的 60 秒下限不同）。
+ *
+ * 清零入口与经验统一：{@code /expclear} 与「每服务器首次进服」都会同时清 {@code XpMeter}
+ * 和本类，不额外提供 /dmgclear。
+ */
+public class DamageMeter {
+
+    private static final long RATE_UPDATE_MS = 1000L;
+    /** 分母下限：1 秒。单次击杀不应被 60 秒下限稀释（这一点和经验不同）。 */
+    private static final long MIN_SPAN_MS = 1000L;
+    /** 单 tick 最多计入 5000ms：系统休眠 / 长时间卡顿后回来的那一 tick 绝不能算成 5 分钟在线 */
+    private static final long MAX_TICK_GAP_MS = 5000L;
+    /** 进服预热窗口：3 秒。这段时间只对齐基准，既不计时也不计伤 */
+    private static final int WARMUP_TICKS = 60;
+    /** 伤害归属窗口：3 tick ≈ 150ms */
+    private static final int ATTRIBUTION_WINDOW_TICKS = 3;
+    /** 小于这个值的血量变化视为抖动 / 浮点噪声 */
+    private static final double MIN_DAMAGE = 0.001D;
+    /** 只统计 32 格内的实体：再远就不可能是自己打的 */
+    private static final double MAX_RANGE_SQ = 32.0D * 32.0D;
+
+    /** 在线活跃毫秒数（仅在对局内推进，下线/切服期间冻结） */
+    private static long activeMs;
+    /** 上一次采样时刻（nanoTime）；0 = 尚未建立基准，下一次有效采样时设定 */
+    private static long lastSampleNanos;
+    /** 上一次刷新 dps 时的 activeMs，用来做 1000ms 节流 */
+    private static long lastRateCalcActiveMs;
+
+    /** 单调 tick 计数（属于本类的时钟，不复用 player.ticksExisted） */
+    private static int tickCounter;
+
+    private static double totalDamage;
+    /** 最近一次被归属到的命中伤害；四舍五入交给渲染层（getter 里取整） */
+    private static double lastHitDamage;
+    private static double dps;
+
+    /** 上一 tick 血量 / 上一 tick 血量上限 / 最近一次攻击归属的 tick */
+    private static final Int2FloatOpenHashMap lastHp = new Int2FloatOpenHashMap(64);
+    private static final Int2FloatOpenHashMap lastMaxHp = new Int2FloatOpenHashMap(64);
+    private static final Int2IntOpenHashMap attackTick = new Int2IntOpenHashMap(64);
+
+    /** 用来识别「换世界（换服/回主菜单再进）」，换实例时清空全部 map，防止内存与陈旧数据 */
+    private static World lastWorld;
+
+    public static double getDamagePerSecond() {
+        return dps;
+    }
+
+    /**
+     * 最近一次命中伤害，已四舍五入取整。
+     * 内部按 double 存（半颗心=1 点不丢精度），取整只发生在读取这一层。
+     */
+    public static long getLastHitDamage() {
+        return Math.round(lastHitDamage);
+    }
+
+    public static double getTotalDamage() {
+        return totalDamage;
+    }
+
+    /** 本次统计周期已经走过的「在线」秒数（下线/挂机菜单期间不涨） */
+    public static double getWindowSeconds() {
+        return activeMs / 1000.0D;
+    }
+
+    public static boolean isFresh() {
+        return totalDamage > 0.0D;
+    }
+
+    /** 清零：与 {@link XpMeter#reset()} 成对调用（/expclear、每服务器首次进服） */
+    public static void reset() {
+        activeMs = 0L;
+        lastSampleNanos = 0L;
+        lastRateCalcActiveMs = 0L;
+        totalDamage = 0.0D;
+        lastHitDamage = 0.0D;
+        dps = 0.0D;
+        clearEntityMaps();
+        lastWorld = null;
+    }
+
+    @SubscribeEvent
+    public void onClientTick(TickEvent.ClientTickEvent event) {
+        // 必须只在 END 相位采集：START 相位世界里还是上一 tick 的快照
+        if (event.phase != TickEvent.Phase.END) {
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        EntityPlayer player = mc.player;
+        if (player == null || mc.world == null) {
+            // 不在对局里：停止累加计时，累计值保留
+            lastSampleNanos = 0L;
+            return;
+        }
+
+        if (mc.world != lastWorld) {
+            // 换了世界实例：旧实体的 id 全部失效，直接清空（比逐个校验便宜且不会漏）
+            lastWorld = mc.world;
+            clearEntityMaps();
+        }
+
+        tickCounter++;
+
+        // 归属证据：每 tick 记录「玩家正对着谁按左键」
+        recordAttackTarget(mc, player);
+
+        boolean warmup = player.ticksExisted < WARMUP_TICKS;
+        sampleHealth(mc, player, warmup);
+
+        long now = System.nanoTime();
+        if (warmup || lastSampleNanos == 0L) {
+            // 预热期 / 首 tick：只推进基准，分母不吃进服那 3 秒
+            lastSampleNanos = now;
+            return;
+        }
+        long deltaMs = (now - lastSampleNanos) / 1000000L;
+        if (deltaMs < 0L) {
+            deltaMs = 0L;
+        } else if (deltaMs > MAX_TICK_GAP_MS) {
+            deltaMs = MAX_TICK_GAP_MS;
+        }
+        lastSampleNanos = now;
+        activeMs += deltaMs;
+
+        if (activeMs - lastRateCalcActiveMs >= RATE_UPDATE_MS) {
+            lastRateCalcActiveMs = activeMs;
+            refreshDps();
+        }
+    }
+
+    /**
+     * 攻击归属的主判据：准心命中 + 左键按下。
+     *
+     * 客户端多人环境里 {@code AttackEntityEvent} 基本不会触发
+     * （{@code PlayerControllerMP.attackEntity} 不走 {@code attackTargetEntityWithCurrentItem}），
+     * 所以这里直接读 ray trace 结果；事件订阅只作为补充信号。
+     */
+    private static void recordAttackTarget(Minecraft mc, EntityPlayer player) {
+        if (mc.gameSettings == null || mc.gameSettings.keyBindAttack == null
+                || !mc.gameSettings.keyBindAttack.isKeyDown()) {
+            return;
+        }
+        RayTraceResult hit = mc.objectMouseOver;
+        if (hit == null || hit.typeOfHit != RayTraceResult.Type.ENTITY) {
+            return;
+        }
+        Entity target = hit.entityHit;
+        if (target == null || target == player) {
+            return;
+        }
+        attackTick.put(target.getEntityId(), tickCounter);
+    }
+
+    /**
+     * 补充信号：{@code PlayerControllerMP.attackEntity} 在客户端确实会走到
+     * {@code EntityPlayer.attackTargetEntityWithCurrentItem}（Forge 在那里派发 AttackEntityEvent），
+     * 所以手动点击和本模组连点器的点击都能收到 —— 这是比 keyBindAttack 更准的通道。
+     *
+     * 但单人居存档里集成服务端也会在同一根 {@code MinecraftForge.EVENT_BUS} 上派发一次，
+     * 那个回调跑在服务端线程：必须用 world.isRemote 过滤掉，否则会和客户端线程并发读写 fastutil map。
+     */
+    @SubscribeEvent
+    public void onAttackEntity(AttackEntityEvent event) {
+        Entity target = event.getTarget();
+        if (target == null || event.getEntityPlayer() == null
+                || event.getEntityPlayer().world == null
+                || !event.getEntityPlayer().world.isRemote) {
+            return;
+        }
+        attackTick.put(target.getEntityId(), tickCounter);
+    }
+
+    private static void sampleHealth(Minecraft mc, EntityPlayer player, boolean warmup) {
+        List<Entity> entities = mc.world.loadedEntityList;
+        // 索引 for：实体可能在本 tick 内被增删，for-each 会抛 ConcurrentModificationException
+        for (int i = 0; i < entities.size(); i++) {
+            Entity e = entities.get(i);
+            if (!(e instanceof EntityLivingBase)) {
+                continue;
+            }
+            if (e == player || e instanceof EntityPlayer) {
+                continue;
+            }
+            if (e.getDistanceSq(player) > MAX_RANGE_SQ) {
+                continue;
+            }
+            EntityLivingBase living = (EntityLivingBase) e;
+            int id = e.getEntityId();
+            float hp = living.getHealth();
+            float max = living.getMaxHealth();
+
+            if (!lastHp.containsKey(id)) {
+                // 首次进入视野：只记基准，绝不累计（否则上界变化会被当成一次掉血）
+                lastHp.put(id, hp);
+                lastMaxHp.put(id, max);
+                continue;
+            }
+
+            float prevHp = lastHp.get(id);
+            float prevMax = lastMaxHp.containsKey(id) ? lastMaxHp.get(id) : max;
+            lastHp.put(id, hp);
+            lastMaxHp.put(id, max);
+
+            if (warmup) {
+                continue; // 预热期只对齐基准
+            }
+            if (Math.abs(max - prevMax) > 0.0001F) {
+                // 血量上限被改（DragonCore 一类 Boss 插件会动态改上限）→ 差分不可信，只对齐
+                continue;
+            }
+
+            float delta = prevHp - hp;
+            if (delta <= (float) MIN_DAMAGE) {
+                // 回血 / 无敌帧 / 持平：只对齐基准
+                continue;
+            }
+            if (!attackTick.containsKey(id)
+                    || tickCounter - attackTick.get(id) > ATTRIBUTION_WINDOW_TICKS) {
+                // 找不到 3 tick 内的攻击归属 → 不是我们打的（别的玩家、掉落伤害、环境伤害）
+                continue;
+            }
+            totalDamage += delta;
+            lastHitDamage = delta;
+        }
+
+        pruneEntities(mc.world);
+    }
+
+    /**
+     * 防内存膨胀：
+     * 1. attackTick 按时间自然淘汰（只留窗口内的几条）；
+     * 2. 血量记录按「实体是否还在世界里」淘汰 —— 用 getEntityByID 做 O(1) 校验，
+     *    再用数组快照避开「边遍历边删」。
+     */
+    private static void pruneEntities(World world) {
+        if (!attackTick.isEmpty()) {
+            int[] attackIds = attackTick.keySet().toIntArray();
+            for (int i = 0; i < attackIds.length; i++) {
+                int id = attackIds[i];
+                if (tickCounter - attackTick.get(id) > ATTRIBUTION_WINDOW_TICKS) {
+                    attackTick.remove(id);
+                }
+            }
+        }
+        if (lastHp.isEmpty()) {
+            return;
+        }
+        int[] trackedIds = lastHp.keySet().toIntArray();
+        for (int i = 0; i < trackedIds.length; i++) {
+            int id = trackedIds[i];
+            Entity e = world.getEntityByID(id);
+            if (e == null || e.isDead || !e.isEntityAlive()) {
+                lastHp.remove(id);
+                lastMaxHp.remove(id);
+                attackTick.remove(id);
+            }
+        }
+    }
+
+    private static void clearEntityMaps() {
+        lastHp.clear();
+        lastMaxHp.clear();
+        attackTick.clear();
+    }
+
+    private static void refreshDps() {
+        long span = Math.max(activeMs, MIN_SPAN_MS);
+        dps = totalDamage * 1000.0D / span;
+    }
+}
